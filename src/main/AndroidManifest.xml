@@ -1,17 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.circular.evox"
-    android:versionCode="1"
-    android:versionName="1.0">
+    android:versionCode="47"
+    android:versionName="47.0">
 
-    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35" />
+    <uses-sdk
+        android:minSdkVersion="31"
+        android:targetSdkVersion="35" />
 
     <application
-        android:label="Circular EvoX"
-        android:hasCode="true">
-        <meta-data android:name="xposedmodule" android:value="true" />
-        <meta-data android:name="xposeddescription" android:value="Evolution X 状态栏胶囊三合一聚合图标" />
-        <meta-data android:name="xposedminversion" android:value="93" />
-        <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
+        android:allowBackup="false"
+        android:label="@string/app_name">
+
+        <meta-data
+            android:name="xposedmodule"
+            android:value="true" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="@string/xposed_description" />
+        <meta-data
+            android:name="xposedminversion"
+            android:value="93" />
+        <meta-data
+            android:name="xposedsharedprefs"
+            android:value="true" />
+        <meta-data
+            android:name="xposedscope"
+            android:resource="@array/xposed_scope" />
+
+        <!-- 仅通过 LSPosed 模块详情页右下角按钮打开，不注册 LAUNCHER 从而隐藏桌面图标 -->
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="de.robv.android.xposed.category.MODULE_SETTINGS" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>
