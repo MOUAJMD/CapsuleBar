@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CapsuleBar</string>
+    <string name="xposed_description">状态栏聚合胶囊图标（电量环+双卡信号点阵+Wi-Fi），支持自定义单击/长按手势、快捷磁贴联动与莫奈取色</string>
+</resources>
