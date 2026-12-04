@@ -1,21 +1,20 @@
-# CapsuleBar（v47）
+# CapsuleBar v3.0（Modern Xposed API 100+）
 
-通用 Android 状态栏聚合胶囊 LSPosed 模块（适配 OxygenOS 16 / ColorOS / Evolution X / AOSP Android 12–16），将电量环、双卡信号点阵与 Wi-Fi 聚合为一枚 `50dp × 22.5dp` 胶囊图标，作用域仅 `com.android.systemui`。
+通用 Android 状态栏聚合胶囊模块，已全面迁移至 **Modern Xposed API 100+**（`libxposed`），适配 OxygenOS 16 / ColorOS、LineageOS 17、Pixel Android 17 及 Android 12–17 类原生系统。
 
-## v47 更新亮点
+## v3.0 更新亮点
 
-- **更名 `CapsuleBar`**：不再限定单一 ROM（保持包名 `com.circular.evox` 不变，支持同签名平滑升级）。
-- **4G / 5G 信号点阵**：取消制式小数字，改为 5G 显示 5 颗点（兼容 SA/NSA）、4G 及其他显示 4 颗点，点距放宽更舒展；无卡时底边保留 4 颗变暗的点。
-- **电量条与数字优化**：电量数字仅随状态栏深浅背景黑白反色，不再变色，并修复右缘墨迹锚定与左侧 Wi-Fi 对称；新增设置页「低电量红条阈值」（默认 20%），低于阈值未充电时电量条变为符合莫奈规范的红色。
-- **虚拟专用网络指示**：调整为较充电条略深的柔和莫奈取色（深底 `accent1_300` / 浅底 `accent1_500`），并隐藏状态栏原生钥匙图标。
-- **快捷磁贴三重捕获修复**：直接 Hook `QSTileImpl` + `QSHostAdapter` / `QSTileHost` / `OplusQSTileHost` / `CurrentTilesInteractorImpl` + `sysui_qs_tiles` 兜底，解决 OOS16 / Android 15–16 拉取磁贴列表为空的问题。
+- **迁移 Modern Xposed API 100+**：移除全部旧版 `legacy` Xposed 接口与 `MODE_WORLD_READABLE` 依赖，采用 `META-INF/xposed/` 标准元数据，消除 LSPosed 弃用警告。
+- **Android 17 专项适配**：
+  - 修复 **LineageOS 17 双卡**无法隐藏系统合并信号/5G 图标的问题（精准拦截 `SingleBindableStatusBarIconView` / `StackedMobile`）；
+  - 新增 **Pixel 17 Compose 状态栏**分支（Hook `StatusBarRootKt.StatusBarRoot`、`SystemStatusIconsContainer` 与 `UnifiedBatteryKt.UnifiedBattery`，仅隐藏状态栏电池而不影响下拉控制中心）。
+- **单/双卡点阵与动态网络图标**：
+  - 仅启用单卡时，无论 SIM1 还是 SIM2 均统一显示在底边（顶边闭合）；双卡为上方 SIM1、下方 SIM2；无卡时底边保留 4 颗暗点；
+  - 实际使用移动数据流量时，左侧自动切换为流量双箭头图标（虚拟专用网络变色逻辑一致）；流量与 Wi-Fi 均未连接时显示变暗的 Wi-Fi 图标。
+- **新增「关于」页面**：展示酷安 `@C_AJMD_W` 与两个 GitHub 主页链接。
 
 ## Termux 一键编译
 
 ```bash
-rm -rf ~/CapsuleBar-v47
-cp -r /你的解压路径/CapsuleBar-src-v47 ~/CapsuleBar-v47
-cd ~/CapsuleBar-v47 && bash BUILD.sh
+rm -rf ~/CapsuleBar-v48 && cp -r /你的解压路径/CapsuleBar-src-v48 ~/CapsuleBar-v48 && cd ~/CapsuleBar-v48 && bash BUILD.sh
 ```
-
-编译完成后会自动签名并输出到 `/storage/emulated/0/Download/CapsuleBar-v47.apk`。
