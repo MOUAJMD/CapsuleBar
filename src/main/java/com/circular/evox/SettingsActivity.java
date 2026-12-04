@@ -4,6 +4,8 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -13,6 +15,7 @@ import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
@@ -35,19 +38,21 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * CapsuleBar 图形化设置界面（仅从 LSPosed 模块详情页入口打开，隐藏桌面图标）。
+ * CapsuleBar 图形化设置界面（Modern Xposed API 100+，隐藏桌面图标，仅从 LSPosed 进入）。
  */
 public class SettingsActivity extends Activity {
+
+    private static final String COOLAPK_HANDLE = "@C_AJMD_W";
+    private static final String GITHUB_URL_1 = "https://github.com/MOUAJMD";
+    private static final String GITHUB_URL_2 = "https://github.com/uuuddddl";
 
     private SharedPreferences prefs;
     private final GestureConfig config = new GestureConfig();
 
-    // 实时从 SystemUI 拉取到的快捷磁贴列表
     private final List<String> liveTileSpecs = new ArrayList<>();
     private final List<String> liveTileLabels = new ArrayList<>();
     private boolean tilesLoaded = false;
 
-    // UI 引用
     private TextView statusBanner;
     private TextView tapActionValue;
     private LinearLayout tapTileContainer;
@@ -63,7 +68,6 @@ public class SettingsActivity extends Activity {
     private Switch hapticSwitch;
     private Switch toastSwitch;
 
-    // 主题色板
     private int colorBg;
     private int colorCard;
     private int colorTextPrimary;
@@ -101,7 +105,7 @@ public class SettingsActivity extends Activity {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         initThemePalette();
-        initPrefs();
+        prefs = getSharedPreferences(GestureConfig.PREFS_NAME, Context.MODE_PRIVATE);
         loadConfig();
         setContentView(buildContentView());
         refreshUi();
@@ -159,16 +163,6 @@ public class SettingsActivity extends Activity {
             if (id != 0) return res.getColor(id, getTheme());
         } catch (Throwable ignored) {}
         return fallback;
-    }
-
-    @SuppressLint("WorldReadableFiles")
-    @SuppressWarnings("deprecation")
-    private void initPrefs() {
-        try {
-            prefs = getSharedPreferences(GestureConfig.PREFS_NAME, Context.MODE_WORLD_READABLE);
-        } catch (SecurityException e) {
-            prefs = getSharedPreferences(GestureConfig.PREFS_NAME, Context.MODE_PRIVATE);
-        }
     }
 
     private void loadConfig() {
@@ -245,7 +239,7 @@ public class SettingsActivity extends Activity {
         root.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("状态栏聚合胶囊手势与显示设置 · v47");
+        subtitle.setText("状态栏聚合胶囊设置 · v3.0 (API 101)");
         subtitle.setTextColor(colorTextSecondary);
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         LinearLayout.LayoutParams subLp = matchWrap();
@@ -262,9 +256,7 @@ public class SettingsActivity extends Activity {
         statusBanner = new TextView(this);
         statusBanner.setTextColor(colorTextPrimary);
         statusBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        LinearLayout.LayoutParams bannerLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        statusRow.addView(statusBanner, bannerLp);
+        statusRow.addView(statusBanner, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         Button refreshBtn = createPillButton("刷新磁贴");
         refreshBtn.setOnClickListener(v -> {
@@ -292,11 +284,10 @@ public class SettingsActivity extends Activity {
         longTileValue = (TextView) longTileContainer.getTag();
         root.addView(longCard, cardLp());
 
-        // 显示与低电阈值分组
+        // 显示与交互分组
         root.addView(createSectionHeader("显示与交互"), sectionLp());
         LinearLayout prefCard = createCard();
 
-        // 低电量红条阈值设置
         LinearLayout lowBattHeader = new LinearLayout(this);
         lowBattHeader.setOrientation(LinearLayout.HORIZONTAL);
         lowBattHeader.setGravity(Gravity.CENTER_VERTICAL);
@@ -359,20 +350,38 @@ public class SettingsActivity extends Activity {
         root.addView(createSectionHeader("视觉行为说明"), sectionLp());
         LinearLayout infoCard = createCard();
         TextView infoText = new TextView(this);
-        infoText.setText("• 信号点阵：5G 以 5 颗点显示，4G 及其他网络以 4 颗点显示；无卡时底边保留 4 颗暗点。\n"
-                + "• 电量条与数字：充电时外框使用系统浅莫奈取色并播放延伸动画；低于自定义阈值时外框变为莫奈规范红；电量数字仅随状态栏黑白反色。\n"
-                + "• 虚拟专用网络连接指示：在线时自动将对应通道的 Wi-Fi 或蜂窝信号点阵染为较充电条略深的系统莫奈取色，并隐藏原生状态栏钥匙图标。\n"
-                + "• 快捷磁贴联动：将手势设为「改变指定快捷磁贴状态」即可自动读取快捷面板磁贴或手动指定 Spec。");
+        infoText.setText("• 信号点阵：5G 以 5 颗点显示，4G 及其他网络以 4 颗点显示；单卡（无论 SIM1/SIM2）统一显示在底边，双卡为上方 SIM1、下方 SIM2，无卡时底边保留 4 颗暗点。\n"
+                + "• 左侧网络图标：使用 Wi-Fi 时显示 Wi-Fi 图标；实际使用移动数据流量时自动切换为流量双箭头图标；均未连接时显示变暗的 Wi-Fi 图标。\n"
+                + "• 电量条与数字：充电时外框使用系统浅莫奈取色并播放延伸动画；低于自定义阈值时外框变为莫奈规范红，开启省电模式时外框变为莫奈规范黄；电量数字仅随状态栏黑白反色。\n"
+                + "• 虚拟专用网络连接指示：在线时自动将对应通道的内部网络图标与信号点阵染为柔和的系统莫奈取色，并隐藏原生状态栏钥匙图标。");
         infoText.setTextColor(colorTextSecondary);
         infoText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         infoText.setLineSpacing(dp(4), 1f);
         infoCard.addView(infoText);
         root.addView(infoCard, cardLp());
 
+        // 关于分组
+        root.addView(createSectionHeader("关于"), sectionLp());
+        LinearLayout aboutCard = createCard();
+        addAboutRow(aboutCard, "酷安", COOLAPK_HANDLE, () -> {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("CoolApk", COOLAPK_HANDLE));
+                    Toast.makeText(this, "已复制酷安账号：" + COOLAPK_HANDLE, Toast.LENGTH_SHORT).show();
+                }
+            } catch (Throwable ignored) {}
+        });
+        aboutCard.addView(createDivider());
+        addAboutRow(aboutCard, "GitHub", GITHUB_URL_1, () -> openUrl(GITHUB_URL_1));
+        aboutCard.addView(createDivider());
+        addAboutRow(aboutCard, "GitHub", GITHUB_URL_2, () -> openUrl(GITHUB_URL_2));
+        root.addView(aboutCard, cardLp());
+
         // 底部恢复默认按钮
         Button resetBtn = createPillButton("恢复默认设置");
         LinearLayout.LayoutParams resetLp = matchWrap();
-        resetLp.topMargin = dp(16);
+        resetLp.topMargin = dp(8);
         resetBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle("恢复默认设置")
                 .setMessage("将重置为：单击开关移动数据、长按开关省电模式、低电量红条阈值 20%，并开启触感与提示。")
@@ -394,6 +403,44 @@ public class SettingsActivity extends Activity {
         root.addView(resetBtn, resetLp);
 
         return scroll;
+    }
+
+    private void addAboutRow(LinearLayout parent, String label, String value, Runnable onClick) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(4), 0, dp(4));
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setOnClickListener(v -> onClick.run());
+
+        TextView tvLabel = new TextView(this);
+        tvLabel.setText(label);
+        tvLabel.setTextColor(colorTextPrimary);
+        tvLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        tvLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lLp.rightMargin = dp(12);
+        row.addView(tvLabel, lLp);
+
+        TextView tvVal = new TextView(this);
+        tvVal.setText(value);
+        tvVal.setTextColor(colorAccent);
+        tvVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        tvVal.setGravity(Gravity.END);
+        row.addView(tvVal, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        parent.addView(row, matchWrap());
+    }
+
+    private void openUrl(String url) {
+        try {
+            Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            startActivity(it);
+        } catch (Throwable t) {
+            Toast.makeText(this, "无法打开链接：" + url, Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void showManualThresholdDialog() {

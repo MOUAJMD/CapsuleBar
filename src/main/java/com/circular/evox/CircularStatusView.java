@@ -18,28 +18,37 @@ public class CircularStatusView extends View {
 
     public int batteryLevel = 91;
     public boolean isCharging = false;
+
+    // 左侧网络图标状态：
+    // wifiConnected == true -> 显示 Wi-Fi 图标
+    // !wifiConnected && cellularDataActive -> 显示移动数据流量图标（上下双箭头）
+    // 两者均未连接 -> 显示变暗的 Wi-Fi 图标
     public boolean wifiConnected = false;
     public int wifiLevel = 0;
+    public boolean cellularDataActive = false;
 
-    // sim1Level: 0~4 表示卡1信号强度（顶边），<0 表示无卡
-    public int sim1Level = 0;
-    // sim2Level: >=0 表示卡2信号强度（底边），<0 表示单卡/无卡
+    // sim1Level / sim2Level: 0~4 表示信号强度，<0 表示未启用该卡
+    // 排版规则：
+    // - 双卡均启用：上方 SIM1，下方 SIM2
+    // - 仅启用单卡（无论 SIM1 还是 SIM2）：统一仅显示在下方，顶边闭合
+    // - 无卡：顶边闭合，下方保留 4 颗暗点
+    public int sim1Level = -1;
     public int sim2Level = -1;
-    // 5G 标记：true 用 5 颗点，false（4G/其它）用 4 颗点；不再绘制制式数字
     public boolean sim1Is5G = false;
     public boolean sim2Is5G = false;
-    // 漫游标记，true 时在信号点阵右侧画 "R"
     public boolean sim1Roam = false;
     public boolean sim2Roam = false;
 
-    // 低电量红条阈值（低于或等于该值且未充电时，电量条变为符合莫奈规范的红色；0 表示关闭）
+    // 省电模式标记（开启省电模式时，电量条变为符合莫奈规范的黄色）
+    public boolean isPowerSaveMode = false;
+    // 低电量红条阈值（低于或等于该值且未充电时，电量条变为莫奈规范红；0 表示关闭）
     public int lowBattThreshold = GestureConfig.DEFAULT_LOW_BATT_THRESHOLD;
 
-    // 虚拟专用网络路径指示：在线时将对应内部网络图标染为较充电条略深的系统莫奈取色
+    // 虚拟专用网络路径指示
     public boolean vpnOnWifi = false;
     public int vpnCellularSlot = -1;
 
-    // 手势交互开关（由 MainHook 随配置热更新）
+    // 手势交互开关
     public boolean hapticEnabled = true;
     public boolean hasGestureActive = true;
 
@@ -133,9 +142,6 @@ public class CircularStatusView extends View {
         super.onDetachedFromWindow();
     }
 
-    /**
-     * 充电电量条使用的浅莫奈取色（system_accent1_200/300/100）。
-     */
     private int resolveMonetColor() {
         int col = lookupSystemColor(new String[]{
                 "system_accent1_200",
@@ -151,12 +157,6 @@ public class CircularStatusView extends View {
         return Color.parseColor("#60A5FA");
     }
 
-    /**
-     * 虚拟专用网络在线时的内部网络图标莫奈取色：
-     * - 柔和明亮，仅比充电条（accent1_200）稍深一档，避免深色状态栏发暗；
-     * - 深色状态栏（浅色图标）：accent1_300 -> 400 -> 200；
-     * - 浅色状态栏（深色图标）：accent1_500 -> 400 -> 600。
-     */
     private int resolveVpnMonetColor() {
         boolean isDarkIcons = isDarkColor(tintColor);
         String[] resNames = isDarkIcons
@@ -173,11 +173,6 @@ public class CircularStatusView extends View {
         return Color.HSVToColor(hsv);
     }
 
-    /**
-     * 低电量电量条使用的 Material 3 / 莫奈规范红色（Error 色阶）：
-     * - 深色状态栏（浅色图标）：优先 system_error_300 / M3 Error70 (#FF897D)；
-     * - 浅色状态栏（深色图标）：优先 system_error_600 / M3 Error40 (#BA1A1A)。
-     */
     private int resolveMonetErrorRed() {
         boolean isDarkIcons = isDarkColor(tintColor);
         String[] resNames = isDarkIcons
@@ -186,6 +181,15 @@ public class CircularStatusView extends View {
         int col = lookupSystemColor(resNames);
         if (col != 0) return col;
         return isDarkIcons ? Color.parseColor("#BA1A1A") : Color.parseColor("#FF897D");
+    }
+
+    /**
+     * 省电模式电量条使用的 Material 3 / 莫奈规范警示黄：
+     * 深色状态栏使用柔和明亮的 Tone 80 (#FDD663)，浅色状态栏使用高对比 Tone 40 (#B87D00)。
+     */
+    private int resolveMonetPowerSaveYellow() {
+        boolean isDarkIcons = isDarkColor(tintColor);
+        return isDarkIcons ? Color.parseColor("#B87D00") : Color.parseColor("#FDD663");
     }
 
     private int lookupSystemColor(String[] names) {
@@ -223,10 +227,7 @@ public class CircularStatusView extends View {
 
         if (!sAliveLogged) {
             sAliveLogged = true;
-            try {
-                de.robv.android.xposed.XposedBridge.log("CapsuleBar ALIVE v47"
-                        + " w=" + (int) w + " h=" + (int) h);
-            } catch (Throwable ignored) {}
+            HookBridge.log("CapsuleBar ALIVE v50 (API 101) w=" + (int) w + " h=" + (int) h);
         }
 
         float strokeW = h * 0.085f;
@@ -238,35 +239,66 @@ public class CircularStatusView extends View {
         float radius = (bottom - top) / 2f;
         float cy = (top + bottom) / 2f;
 
-        float wifiCx = left + radius * 1.15f;
+        float netIconCx = left + radius * 1.15f;
 
         float dotRadius = Math.max(1.5f, strokeW * 0.70f);
-        // 去掉制式数字后空间宽裕，点距放宽排开更舒展
         float dotSpacing = w * 0.092f;
         float metaTextSize = h * 0.24f;
         float straightLeft = left + radius;
         float straightRight = right - radius;
 
-        // 卡1在顶行、卡2在底行；若两卡皆无，底边保留 4 个变暗的点
+        // 单/双卡与无卡行分配：
+        // - 双卡均启用：上方 SIM1，下方 SIM2
+        // - 仅单卡启用（无论 SIM1 还是 SIM2）：上方闭合，仅下方显示该卡
+        // - 无卡：上方闭合，下方显示 4 颗暗点
         boolean hasSim1 = (sim1Level >= 0);
         boolean hasSim2 = (sim2Level >= 0);
-        boolean noSimFallback = (!hasSim1 && !hasSim2);
+        boolean dualSim = hasSim1 && hasSim2;
 
-        boolean hasTopDots = hasSim1;
-        boolean hasBottomDots = hasSim2 || noSimFallback;
+        boolean hasTopDots = dualSim;
+        boolean hasBottomDots = true; // 单卡、双卡、无卡均保留底边点阵
 
+        int topLevel = sim1Level;
         int topDotCount = sim1Is5G ? 5 : 4;
-        int botDotCount = (hasSim2 && sim2Is5G) ? 5 : 4;
+        boolean topRoam = sim1Roam;
+        boolean topVpn = dualSim && (vpnCellularSlot == 0 && !vpnOnWifi);
+
+        int botLevel;
+        int botDotCount;
+        boolean botRoam;
+        boolean botVpn;
+        if (dualSim) {
+            botLevel = sim2Level;
+            botDotCount = sim2Is5G ? 5 : 4;
+            botRoam = sim2Roam;
+            botVpn = (vpnCellularSlot == 1 && !vpnOnWifi);
+        } else if (hasSim1) {
+            // 仅启用 SIM1 -> 统一放在底边
+            botLevel = sim1Level;
+            botDotCount = sim1Is5G ? 5 : 4;
+            botRoam = sim1Roam;
+            botVpn = (vpnCellularSlot == 0 && !vpnOnWifi);
+        } else if (hasSim2) {
+            // 仅启用 SIM2 -> 统一放在底边
+            botLevel = sim2Level;
+            botDotCount = sim2Is5G ? 5 : 4;
+            botRoam = sim2Roam;
+            botVpn = (vpnCellularSlot == 1 && !vpnOnWifi);
+        } else {
+            // 无卡 -> 底边 4 颗暗点
+            botLevel = 0;
+            botDotCount = 4;
+            botRoam = false;
+            botVpn = false;
+        }
 
         float[] topGroup = hasTopDots
-                ? rowGroup(straightLeft, straightRight, topDotCount, sim1Roam, dotSpacing, dotRadius, metaTextSize)
+                ? rowGroup(straightLeft, straightRight, topDotCount, topRoam, dotSpacing, dotRadius, metaTextSize)
                 : null;
-        float[] botGroup = hasBottomDots
-                ? rowGroup(straightLeft, straightRight, botDotCount, hasSim2 && sim2Roam, dotSpacing, dotRadius, metaTextSize)
-                : null;
+        float[] botGroup = rowGroup(straightLeft, straightRight, botDotCount, botRoam, dotSpacing, dotRadius, metaTextSize);
 
-        float botGapLeft = hasBottomDots ? botGroup[0] : straightLeft;
-        float botGapRight = hasBottomDots ? botGroup[1] : straightRight;
+        float botGapLeft = botGroup[0];
+        float botGapRight = botGroup[1];
         float topGapLeft = hasTopDots ? topGroup[0] : straightLeft;
         float topGapRight = hasTopDots ? topGroup[1] : straightRight;
 
@@ -310,11 +342,13 @@ public class CircularStatusView extends View {
 
         float clampedPct = Math.max(0f, Math.min(1f, batteryLevel / 100f));
         float targetLen = totalLen * clampedPct;
-        // 电量条颜色优先级：充电莫奈浅色 > 低于自定义阈值时的莫奈规范红 > 默认前景色
+        // 电量条颜色优先级：充电莫奈浅色 > 低于自定义阈值莫奈红 > 省电模式莫奈黄 > 默认前景色
         boolean isLowBattRed = (lowBattThreshold > 0 && batteryLevel <= lowBattThreshold);
         int activeBarColor = isCharging
                 ? resolveMonetColor()
-                : (isLowBattRed ? resolveMonetErrorRed() : tintColor);
+                : (isLowBattRed
+                        ? resolveMonetErrorRed()
+                        : (isPowerSaveMode ? resolveMonetPowerSaveYellow() : tintColor));
         float drawLen = isCharging ? (targetLen * chargeAnimFraction) : targetLen;
 
         if (drawLen > 0f) {
@@ -339,26 +373,32 @@ public class CircularStatusView extends View {
         int vpnAccentColor = (vpnOnWifi || vpnCellularSlot >= 0) ? resolveVpnMonetColor() : tintColor;
 
         if (hasTopDots) {
-            drawSignalDots(canvas, top, topGroup, sim1Level, topDotCount,
-                    vpnCellularSlot == 0 && !vpnOnWifi, vpnAccentColor,
-                    sim1Roam, dotSpacing, dotRadius, metaTextSize);
+            drawSignalDots(canvas, top, topGroup, topLevel, topDotCount,
+                    topVpn, vpnAccentColor, topRoam, dotSpacing, dotRadius, metaTextSize);
         }
-        if (hasBottomDots) {
-            int effectiveBotLevel = hasSim2 ? sim2Level : 0; // 无卡时 level=0，四颗点全暗
-            drawSignalDots(canvas, bottom, botGroup, effectiveBotLevel, botDotCount,
-                    hasSim2 && vpnCellularSlot == 1 && !vpnOnWifi, vpnAccentColor,
-                    hasSim2 && sim2Roam, dotSpacing, dotRadius, metaTextSize);
+        drawSignalDots(canvas, bottom, botGroup, botLevel, botDotCount,
+                botVpn, vpnAccentColor, botRoam, dotSpacing, dotRadius, metaTextSize);
+
+        // 左侧网络图标：
+        // - 连 Wi-Fi -> Wi-Fi 图标
+        // - 实际使用移动数据流量 -> 流量上下双箭头图标（虚拟专用网络走蜂窝时同逻辑变莫奈色）
+        // - 两者都未连接 -> 暗下去的 Wi-Fi 图标
+        if (wifiConnected) {
+            drawWifiIcon(canvas, netIconCx, cy, h * 0.48f, true, wifiLevel, vpnAccentColor, strokeW);
+        } else if (cellularDataActive) {
+            boolean vpnOnData = (vpnCellularSlot >= 0 && !vpnOnWifi);
+            drawCellularDataIcon(canvas, netIconCx, cy, h * 0.44f,
+                    vpnOnData ? vpnAccentColor : tintColor, strokeW);
+        } else {
+            drawWifiIcon(canvas, netIconCx, cy, h * 0.48f, false, 0, vpnAccentColor, strokeW);
         }
 
-        drawWifiIcon(canvas, wifiCx, cy, h * 0.48f, wifiConnected, wifiLevel, vpnAccentColor, strokeW);
-
-        // 电量数字：仅跟随状态栏黑白反色（tintColor），不再因低电量变色
+        // 电量数字：仅跟随状态栏黑白反色（tintColor），右缘精确对称锚定
         String batText = String.valueOf(batteryLevel);
         textPaint.setTextAlign(Paint.Align.LEFT);
         textPaint.setColor(tintColor);
         textPaint.setTextSize(batteryLevel >= 100 ? h * 0.43f : h * 0.49f);
 
-        // 精确墨迹右缘锚定（Align.LEFT + inkR.right），与左侧 Wi-Fi 图标保持左右对称
         Rect inkR = new Rect();
         try { textPaint.getTextBounds(batText, 0, batText.length(), inkR); }
         catch (Throwable ignored) { inkR.set(0, 0, 0, 0); }
@@ -371,12 +411,8 @@ public class CircularStatusView extends View {
 
         if (!geoLogged) {
             geoLogged = true;
-            try {
-                de.robv.android.xposed.XposedBridge.log("CapsuleBar GEO"
-                        + " w=" + (int) w + " h=" + (int) h
-                        + " wifiCx=" + (int) wifiCx
-                        + " batX=" + (int) batX + " rightEdge=" + (int) targetRightEdge);
-            } catch (Throwable ignored) {}
+            HookBridge.log("CapsuleBar GEO w=" + (int) w + " h=" + (int) h
+                    + " netCx=" + (int) netIconCx + " batX=" + (int) batX);
         }
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         float textBaseline = cy - (fm.ascent + fm.descent) / 2f;
@@ -406,9 +442,34 @@ public class CircularStatusView extends View {
     }
 
     /**
-     * 计算信号点阵（4点=4G/无卡，5点=5G）与可选漫游标 R 的居中布局。
-     * 返回 {gapLeft, gapRight, dotsStartX, rLeftX}
+     * 移动数据流量图标：简洁清晰的上行/下行双箭头（↑ ↓），居中于左侧图标位。
      */
+    private void drawCellularDataIcon(Canvas canvas, float cx, float cy, float size,
+                                      int color, float restoreStrokeW) {
+        float sw = Math.max(1.8f, size * 0.165f);
+        strokePaint.setStrokeWidth(sw);
+        strokePaint.setColor(color);
+
+        float dx = size * 0.28f;
+        float topY = cy - size * 0.38f;
+        float botY = cy + size * 0.38f;
+        float head = size * 0.22f;
+
+        // 左箭头：向上（↑）
+        float lx = cx - dx;
+        canvas.drawLine(lx, botY, lx, topY, strokePaint);
+        canvas.drawLine(lx - head, topY + head, lx, topY, strokePaint);
+        canvas.drawLine(lx + head, topY + head, lx, topY, strokePaint);
+
+        // 右箭头：向下（↓）
+        float rx = cx + dx;
+        canvas.drawLine(rx, topY, rx, botY, strokePaint);
+        canvas.drawLine(rx - head, botY - head, rx, botY, strokePaint);
+        canvas.drawLine(rx + head, botY - head, rx, botY, strokePaint);
+
+        strokePaint.setStrokeWidth(restoreStrokeW);
+    }
+
     private float[] rowGroup(float straightLeft, float straightRight, int dotCount, boolean roam,
                              float spacing, float dotRadius, float metaTextSize) {
         textPaint.setTextAlign(Paint.Align.LEFT);
@@ -419,7 +480,6 @@ public class CircularStatusView extends View {
         float dotsSpan = (dotCount - 1) * spacing;
         float availW = straightRight - straightLeft;
 
-        // 5 颗点 + R 时若空间偏紧，略微压缩点距以防出界
         float totalNeed = dotsSpan + dotRadius * 2f + (roam ? (rGapMin + rW) : 0f) + edgePad * 2f;
         float effSpacing = spacing;
         if (totalNeed > availW && dotCount > 1) {
@@ -446,7 +506,6 @@ public class CircularStatusView extends View {
         float dotsStartX = group[2];
         float spacing = (group.length > 4) ? group[4] : fallbackSpacing;
 
-        // 4 格系统信号强度映射至 4 颗或 5 颗点：5G 时 0->0, 1->1, 2->3, 3->4, 4->5
         int litCount = (dotCount == 5)
                 ? Math.round(Math.max(0, Math.min(4, level)) * 5f / 4f)
                 : Math.max(0, Math.min(4, level));

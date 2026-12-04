@@ -20,12 +20,11 @@ import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
 import android.view.KeyEvent;
 import android.widget.Toast;
-import de.robv.android.xposed.XposedBridge;
 
 import java.lang.reflect.Method;
 
 /**
- * SystemUI 进程内的胶囊手势动作执行器（不含 VPN 直接开关；自定义开关请走快捷磁贴）。
+ * SystemUI 进程内的胶囊手势动作执行器（无 legacy Xposed 依赖）。
  */
 public final class GestureExecutor {
 
@@ -92,7 +91,7 @@ public final class GestureExecutor {
                     break;
             }
         } catch (Throwable t) {
-            XposedBridge.log("CircularEvoX GestureExecutor fail action=" + action + ": " + t);
+            HookBridge.log("CapsuleBar GestureExecutor fail action=" + action + ": " + t);
             msg = "手势执行失败";
         }
 
@@ -131,7 +130,6 @@ public final class GestureExecutor {
         boolean target = !enabled;
         boolean ok = false;
         try {
-            // Android 12+ 首选：setDataEnabledForReason(DATA_ENABLED_REASON_USER=0, target)
             Method m = TelephonyManager.class.getMethod("setDataEnabledForReason", int.class, boolean.class);
             m.invoke(tm, 0, target);
             ok = true;
@@ -143,7 +141,7 @@ public final class GestureExecutor {
                 m.invoke(tm, target);
                 ok = true;
             } catch (Throwable t) {
-                XposedBridge.log("CircularEvoX mobile_data fail: " + t);
+                HookBridge.log("CapsuleBar mobile_data fail: " + t);
             }
         }
         return ok ? (target ? "移动数据已开启" : "移动数据已关闭") : "切换移动数据失败";
@@ -159,7 +157,7 @@ public final class GestureExecutor {
             Object r = m.invoke(pm, target);
             ok = (r instanceof Boolean) ? (Boolean) r : true;
         } catch (Throwable t) {
-            XposedBridge.log("CircularEvoX power_save reflect fail: " + t);
+            HookBridge.log("CapsuleBar power_save reflect fail: " + t);
         }
         if (!ok) {
             try {
@@ -226,7 +224,7 @@ public final class GestureExecutor {
             sTorchEnabled = target;
             return target ? "手电筒已开启" : "手电筒已关闭";
         } catch (Throwable t) {
-            XposedBridge.log("CircularEvoX flashlight fail: " + t);
+            HookBridge.log("CapsuleBar flashlight fail: " + t);
             return "切换手电筒失败";
         }
     }
@@ -240,7 +238,7 @@ public final class GestureExecutor {
                     Settings.System.ACCELEROMETER_ROTATION, target);
             return (target == 1) ? "自动旋转已开启" : "自动旋转已关闭";
         } catch (Throwable t) {
-            XposedBridge.log("CircularEvoX auto_rotate fail: " + t);
+            HookBridge.log("CapsuleBar auto_rotate fail: " + t);
             return "切换自动旋转失败";
         }
     }
@@ -257,7 +255,7 @@ public final class GestureExecutor {
                     : NotificationManager.INTERRUPTION_FILTER_ALL);
             return enableDnd ? "勿扰模式已开启" : "勿扰模式已关闭";
         } catch (Throwable t) {
-            XposedBridge.log("CircularEvoX dnd fail: " + t);
+            HookBridge.log("CapsuleBar dnd fail: " + t);
             return "切换勿扰模式失败";
         }
     }
@@ -303,7 +301,7 @@ public final class GestureExecutor {
             context.sendBroadcast(intent);
             return target ? "飞行模式已开启" : "飞行模式已关闭";
         } catch (Throwable t) {
-            XposedBridge.log("CircularEvoX airplane fail: " + t);
+            HookBridge.log("CapsuleBar airplane fail: " + t);
             return "切换飞行模式失败";
         }
     }
@@ -317,13 +315,12 @@ public final class GestureExecutor {
                 return null;
             }
         } catch (Throwable t) {
-            XposedBridge.log("CircularEvoX lock_screen fail: " + t);
+            HookBridge.log("CapsuleBar lock_screen fail: " + t);
         }
         return "锁屏失败";
     }
 
     private static String takeScreenshot(Context context) {
-        // 优先使用系统内部 ScreenshotHelper
         try {
             Class<?> helperCls = Class.forName("com.android.internal.util.ScreenshotHelper");
             Object helper = helperCls.getConstructor(Context.class).newInstance(context);
@@ -332,20 +329,17 @@ public final class GestureExecutor {
                 if (!"takeScreenshot".equals(m.getName())) continue;
                 Class<?>[] pt = m.getParameterTypes();
                 if (pt.length == 3 && pt[0] == int.class && pt[1] == Handler.class) {
-                    // takeScreenshot(int source, Handler handler, Consumer<Uri> completionConsumer)
                     m.invoke(helper, 0, h, null);
                     return null;
                 } else if (pt.length == 4 && pt[0] == int.class && pt[1] == int.class && pt[2] == Handler.class) {
-                    // takeScreenshot(int type, int source, Handler handler, Consumer<Uri> completionConsumer)
                     m.invoke(helper, 1, 0, h, null);
                     return null;
                 }
             }
         } catch (Throwable t) {
-            XposedBridge.log("CircularEvoX ScreenshotHelper miss: " + t);
+            HookBridge.log("CapsuleBar ScreenshotHelper miss: " + t);
         }
 
-        // 兜底：注入 SYSRQ 截屏键事件
         try {
             Class<?> imCls = Class.forName("android.hardware.input.InputManager");
             Object im = imCls.getMethod("getInstance").invoke(null);
@@ -355,7 +349,7 @@ public final class GestureExecutor {
             inject.invoke(im, new KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SYSRQ, 0), 0);
             return null;
         } catch (Throwable t) {
-            XposedBridge.log("CircularEvoX screenshot fallback fail: " + t);
+            HookBridge.log("CapsuleBar screenshot fallback fail: " + t);
         }
         return "截屏触发失败";
     }
@@ -375,7 +369,7 @@ public final class GestureExecutor {
                 sbCls.getMethod("expandNotificationsPanel").invoke(sb);
             }
         } catch (Throwable t) {
-            XposedBridge.log("CircularEvoX expandStatusBar fail: " + t);
+            HookBridge.log("CapsuleBar expandStatusBar fail: " + t);
         }
     }
 }

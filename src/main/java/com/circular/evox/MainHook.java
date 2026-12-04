@@ -9,75 +9,110 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.telephony.*;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import de.robv.android.xposed.*;
-import de.robv.android.xposed.callbacks.XC_LoadPackage;
+
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-public class MainHook implements IXposedHookLoadPackage {
+public class MainHook {
 
-    // 多容器并存（主状态栏 + 锁屏等），tint 与配置更新需遍历全部活 view
+    private static final String SYSUI_CACHE_PREFS = "capsulebar_sysui_cache";
+
     private static final List<WeakReference<CircularStatusView>> sActiveViews = new ArrayList<>();
     private static final Set<Class<?>> sHookedClasses = new HashSet<>();
 
-    // 全局手势与视觉配置（启动从 XSharedPreferences 加载，运行期通过广播热更新）
     private static final GestureConfig sConfig = new GestureConfig();
     private static volatile boolean sControlReceiverRegistered = false;
+    private static volatile boolean sSysuiCacheLoaded = false;
 
-    // 多通道捕获到的 SystemUI 快捷磁贴宿主与活体磁贴实例（兼容 AOSP 13-16 与 OOS16）
     private static final List<WeakReference<Object>> sQsHostRefs = Collections.synchronizedList(new ArrayList<>());
     private static final ConcurrentHashMap<String, WeakReference<Object>> sDiscoveredTiles = new ConcurrentHashMap<>();
 
-    @Override
-    public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
-        if (!"com.android.systemui".equals(lpparam.packageName)) return;
+    // Android 17 Compose 状态栏标记（精准区分状态栏与下拉快捷面板的 UnifiedBattery）
+    private static final ThreadLocal<Boolean> sInStatusBarCompose = new ThreadLocal<>();
 
-        XposedBridge.log("CapsuleBar v47 LOADED pid=" + android.os.Process.myPid());
-        loadInitialConfig();
+    public void onSystemUiLoaded(ClassLoader cl) {
+        HookBridge.log("CapsuleBar v50 (API 101) LOADED pid=" + android.os.Process.myPid());
+        loadRemoteConfig();
 
         try {
-            try { collapseModernSignalSlots(lpparam.classLoader); }
-            catch (Throwable t) { XposedBridge.log("CapsuleBar 阶段1异常: " + t); }
-            try { hideNativeBatteryViews(lpparam.classLoader); }
-            catch (Throwable t) { XposedBridge.log("CapsuleBar 阶段2异常: " + t); }
-            try { hookDarkColorChange(lpparam.classLoader); }
-            catch (Throwable t) { XposedBridge.log("CapsuleBar 阶段3异常: " + t); }
-            try { hookQsTilesAndHosts(lpparam.classLoader); }
-            catch (Throwable t) { XposedBridge.log("CapsuleBar 阶段4(QS)异常: " + t); }
-            try { hookStatusBarContainers(lpparam.classLoader); }
-            catch (Throwable t) { XposedBridge.log("CapsuleBar 阶段5异常: " + t); }
+            try { collapseModernSignalSlots(cl); }
+            catch (Throwable t) { HookBridge.log("CapsuleBar 阶段1异常: " + t); }
+            try { hideNativeBatteryViews(cl); }
+            catch (Throwable t) { HookBridge.log("CapsuleBar 阶段2异常: " + t); }
+            try { hookAndroid17ComposeStatusBar(cl); }
+            catch (Throwable t) { HookBridge.log("CapsuleBar 阶段3(Android17)异常: " + t); }
+            try { hookDarkColorChange(cl); }
+            catch (Throwable t) { HookBridge.log("CapsuleBar 阶段4异常: " + t); }
+            try { hookQsTilesAndHosts(cl); }
+            catch (Throwable t) { HookBridge.log("CapsuleBar 阶段5(QS)异常: " + t); }
+            try { hookStatusBarContainers(cl); }
+            catch (Throwable t) { HookBridge.log("CapsuleBar 阶段6异常: " + t); }
         } catch (Throwable t) {
-            XposedBridge.log("CapsuleBar 异常: " + t.getMessage());
+            HookBridge.log("CapsuleBar 异常: " + t.getMessage());
         }
     }
 
-    private void loadInitialConfig() {
+    private void loadRemoteConfig() {
         try {
-            XSharedPreferences xsp = new XSharedPreferences(GestureConfig.MODULE_PKG, GestureConfig.PREFS_NAME);
-            xsp.makeWorldReadable();
-            xsp.reload();
-            sConfig.tapAction = xsp.getString(GestureConfig.KEY_TAP_ACTION, GestureConfig.DEFAULT_TAP_ACTION);
-            sConfig.tapTileSpec = xsp.getString(GestureConfig.KEY_TAP_TILE_SPEC, "");
-            sConfig.tapTileLabel = xsp.getString(GestureConfig.KEY_TAP_TILE_LABEL, "");
-            sConfig.longAction = xsp.getString(GestureConfig.KEY_LONG_ACTION, GestureConfig.DEFAULT_LONG_ACTION);
-            sConfig.longTileSpec = xsp.getString(GestureConfig.KEY_LONG_TILE_SPEC, "");
-            sConfig.longTileLabel = xsp.getString(GestureConfig.KEY_LONG_TILE_LABEL, "");
-            sConfig.hapticEnabled = xsp.getBoolean(GestureConfig.KEY_HAPTIC_ENABLED, true);
-            sConfig.toastEnabled = xsp.getBoolean(GestureConfig.KEY_TOAST_ENABLED, true);
-            sConfig.lowBattThreshold = GestureConfig.clampThreshold(
-                    xsp.getInt(GestureConfig.KEY_LOW_BATT_THRESHOLD, GestureConfig.DEFAULT_LOW_BATT_THRESHOLD));
-        } catch (Throwable t) {
-            XposedBridge.log("CapsuleBar XSharedPreferences fallback defaults: " + t);
-        }
+            SharedPreferences sp = HookBridge.getRemotePreferences(GestureConfig.PREFS_NAME);
+            if (sp != null) {
+                readConfigFromPrefs(sp);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void loadSysuiCacheIfNeeded(Context context) {
+        if (sSysuiCacheLoaded || context == null) return;
+        sSysuiCacheLoaded = true;
+        try {
+            Context appCtx = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+            SharedPreferences sp = appCtx.getSharedPreferences(SYSUI_CACHE_PREFS, Context.MODE_PRIVATE);
+            if (sp.contains(GestureConfig.KEY_TAP_ACTION)) {
+                readConfigFromPrefs(sp);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void saveSysuiCache(Context context) {
+        if (context == null) return;
+        try {
+            Context appCtx = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+            appCtx.getSharedPreferences(SYSUI_CACHE_PREFS, Context.MODE_PRIVATE).edit()
+                    .putString(GestureConfig.KEY_TAP_ACTION, sConfig.tapAction)
+                    .putString(GestureConfig.KEY_TAP_TILE_SPEC, sConfig.tapTileSpec)
+                    .putString(GestureConfig.KEY_TAP_TILE_LABEL, sConfig.tapTileLabel)
+                    .putString(GestureConfig.KEY_LONG_ACTION, sConfig.longAction)
+                    .putString(GestureConfig.KEY_LONG_TILE_SPEC, sConfig.longTileSpec)
+                    .putString(GestureConfig.KEY_LONG_TILE_LABEL, sConfig.longTileLabel)
+                    .putBoolean(GestureConfig.KEY_HAPTIC_ENABLED, sConfig.hapticEnabled)
+                    .putBoolean(GestureConfig.KEY_TOAST_ENABLED, sConfig.toastEnabled)
+                    .putInt(GestureConfig.KEY_LOW_BATT_THRESHOLD, sConfig.lowBattThreshold)
+                    .apply();
+        } catch (Throwable ignored) {}
+    }
+
+    private void readConfigFromPrefs(SharedPreferences sp) {
+        sConfig.tapAction = sp.getString(GestureConfig.KEY_TAP_ACTION, GestureConfig.DEFAULT_TAP_ACTION);
+        sConfig.tapTileSpec = sp.getString(GestureConfig.KEY_TAP_TILE_SPEC, "");
+        sConfig.tapTileLabel = sp.getString(GestureConfig.KEY_TAP_TILE_LABEL, "");
+        sConfig.longAction = sp.getString(GestureConfig.KEY_LONG_ACTION, GestureConfig.DEFAULT_LONG_ACTION);
+        sConfig.longTileSpec = sp.getString(GestureConfig.KEY_LONG_TILE_SPEC, "");
+        sConfig.longTileLabel = sp.getString(GestureConfig.KEY_LONG_TILE_LABEL, "");
+        sConfig.hapticEnabled = sp.getBoolean(GestureConfig.KEY_HAPTIC_ENABLED, true);
+        sConfig.toastEnabled = sp.getBoolean(GestureConfig.KEY_TOAST_ENABLED, true);
+        sConfig.lowBattThreshold = GestureConfig.clampThreshold(
+                sp.getInt(GestureConfig.KEY_LOW_BATT_THRESHOLD, GestureConfig.DEFAULT_LOW_BATT_THRESHOLD));
     }
 
     private void applyConfigToActiveViews() {
@@ -106,6 +141,7 @@ public class MainHook implements IXposedHookLoadPackage {
 
     @SuppressLint("UnspecifiedRegisterReceiverFlag")
     private void ensureControlReceiver(Context context) {
+        loadSysuiCacheIfNeeded(context);
         if (sControlReceiverRegistered || context == null) return;
         sControlReceiverRegistered = true;
         Context appCtx = context.getApplicationContext() != null ? context.getApplicationContext() : context;
@@ -120,6 +156,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 String act = intent.getAction();
                 if (GestureConfig.ACTION_CONFIG_CHANGED.equals(act)) {
                     sConfig.readFromIntent(intent);
+                    saveSysuiCache(ctx);
                     applyConfigToActiveViews();
                 } else if (GestureConfig.ACTION_REQUEST_TILES.equals(act)) {
                     sendLiveTilesReply(ctx);
@@ -135,7 +172,80 @@ public class MainHook implements IXposedHookLoadPackage {
             }
         } catch (Throwable t) {
             sControlReceiverRegistered = false;
-            XposedBridge.log("CapsuleBar control receiver fail: " + t);
+            HookBridge.log("CapsuleBar control receiver fail: " + t);
+        }
+    }
+
+    // ==================== Android 17 Compose 状态栏分支（Pixel 17 & AOSP 17） ====================
+
+    private void hookAndroid17ComposeStatusBar(ClassLoader cl) {
+        // 1. 标记 SystemStatusIconsContainer 调用区间，精准隐藏状态栏的 UnifiedBattery（不影响下拉快捷面板）
+        Class<?> rootKt = HookBridge.findClassIfExists(
+                "com.android.systemui.statusbar.pipeline.shared.ui.composable.StatusBarRootKt", cl);
+        if (rootKt != null) {
+            HookBridge.log("CapsuleBar: HOOK Android17 StatusBarRootKt");
+            HookBridge.hookAllMethods(rootKt, "SystemStatusIconsContainer", new HookBridge.HookCallback() {
+                @Override
+                protected void before(HookBridge.HookParam cb) {
+                    sInStatusBarCompose.set(Boolean.TRUE);
+                }
+                @Override
+                protected void after(HookBridge.HookParam cb) {
+                    sInStatusBarCompose.set(Boolean.FALSE);
+                }
+            });
+
+            // StatusBarRoot(ViewGroup parent, ...) -> 挂入胶囊视图
+            HookBridge.hookAllMethods(rootKt, "StatusBarRoot", new HookBridge.HookCallback() {
+                @Override
+                protected void after(HookBridge.HookParam cb) {
+                    Object[] args = cb.args;
+                    if (args != null && args.length > 0 && args[0] instanceof ViewGroup) {
+                        final ViewGroup rootVg = (ViewGroup) args[0];
+                        rootVg.post(() -> tryAttachToRoot(rootVg, true));
+                    }
+                }
+            });
+        }
+
+        Class<?> unifiedBatKt = HookBridge.findClassIfExists(
+                "com.android.systemui.statusbar.pipeline.battery.ui.composable.UnifiedBatteryKt", cl);
+        if (unifiedBatKt != null) {
+            HookBridge.log("CapsuleBar: HOOK Android17 UnifiedBatteryKt");
+            HookBridge.hookAllMethods(unifiedBatKt, "UnifiedBattery", new HookBridge.HookCallback() {
+                @Override
+                protected void before(HookBridge.HookParam cb) {
+                    if (Boolean.TRUE.equals(sInStatusBarCompose.get())) {
+                        cb.returnAndSkip(null);
+                    }
+                }
+            });
+        }
+
+        // 2. LineageOS 17 / Pixel 17 双卡合并图标（StackedMobileBindableIcon -> SingleBindableStatusBarIconView）
+        Class<?> singleBindable = HookBridge.findClassIfExists(
+                "com.android.systemui.statusbar.pipeline.shared.ui.view.SingleBindableStatusBarIconView", cl);
+        if (singleBindable != null) {
+            HookBridge.log("CapsuleBar: HOOK SingleBindableStatusBarIconView");
+            hookSlotVisibilityClass(singleBindable);
+            HookBridge.hookAllMethods(singleBindable, "initView", new HookBridge.HookCallback() {
+                @Override
+                protected void after(HookBridge.HookParam cb) {
+                    if (cb.thisObject instanceof View) {
+                        final View v = (View) cb.thisObject;
+                        Object[] args = cb.args;
+                        final String slot = (args != null && args.length > 0 && args[0] instanceof String)
+                                ? (String) args[0] : readStatIconSlot(v);
+                        if (isTargetHiddenSlot(slot)) {
+                            v.post(() -> {
+                                if (!isInsideQuickStatusBar(v)) {
+                                    killSlotIcon(v, slot);
+                                }
+                            });
+                        }
+                    }
+                }
+            });
         }
     }
 
@@ -161,34 +271,29 @@ public class MainHook implements IXposedHookLoadPackage {
     }
 
     private void hookQsTilesAndHosts(ClassLoader cl) {
-        // 通道 1：直接 Hook QSTileImpl（所有系统磁贴、OOS 定制磁贴、第三方 CustomTile 的共同基类）
         String[] tileBaseClasses = new String[]{
                 "com.android.systemui.qs.tileimpl.QSTileImpl",
                 "com.oplus.systemui.qs.tileimpl.OplusQSTileImpl"
         };
         for (String clsName : tileBaseClasses) {
-            Class<?> c = XposedHelpers.findClassIfExists(clsName, cl);
+            Class<?> c = HookBridge.findClassIfExists(clsName, cl);
             if (c == null) continue;
-            XposedBridge.log("CapsuleBar: HOOK TileBase " + clsName);
-            XposedBridge.hookAllConstructors(c, new XC_MethodHook() {
+            HookBridge.hookAllConstructors(c, new HookBridge.HookCallback() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    recordTile(param.thisObject);
+                protected void after(HookBridge.HookParam cb) {
+                    recordTile(cb.thisObject);
                 }
             });
             for (String mName : new String[]{"setTileSpec", "refreshState", "handleStateUpdate", "getState"}) {
-                try {
-                    XposedBridge.hookAllMethods(c, mName, new XC_MethodHook() {
-                        @Override
-                        protected void afterHookedMethod(MethodHookParam param) {
-                            recordTile(param.thisObject);
-                        }
-                    });
-                } catch (Throwable ignored) {}
+                HookBridge.hookAllMethods(c, mName, new HookBridge.HookCallback() {
+                    @Override
+                    protected void after(HookBridge.HookParam cb) {
+                        recordTile(cb.thisObject);
+                    }
+                });
             }
         }
 
-        // 通道 2：Hook Android 13-16 与 OOS16 的各类 QSHost / Adapter / Interactor
         String[] hostClasses = new String[]{
                 "com.android.systemui.qs.QSTileHost",
                 "com.android.systemui.qs.QSHostAdapter",
@@ -197,24 +302,21 @@ public class MainHook implements IXposedHookLoadPackage {
                 "com.android.systemui.qs.pipeline.domain.interactor.CurrentTilesInteractorImpl"
         };
         for (String clsName : hostClasses) {
-            Class<?> c = XposedHelpers.findClassIfExists(clsName, cl);
+            Class<?> c = HookBridge.findClassIfExists(clsName, cl);
             if (c == null) continue;
-            XposedBridge.log("CapsuleBar: HOOK QSHost " + clsName);
-            XposedBridge.hookAllConstructors(c, new XC_MethodHook() {
+            HookBridge.hookAllConstructors(c, new HookBridge.HookCallback() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    recordHost(param.thisObject);
+                protected void after(HookBridge.HookParam cb) {
+                    recordHost(cb.thisObject);
                 }
             });
             for (String mName : new String[]{"getTiles", "onTuningChanged", "recreateTiles", "getCurrentTiles"}) {
-                try {
-                    XposedBridge.hookAllMethods(c, mName, new XC_MethodHook() {
-                        @Override
-                        protected void afterHookedMethod(MethodHookParam param) {
-                            recordHost(param.thisObject);
-                        }
-                    });
-                } catch (Throwable ignored) {}
+                HookBridge.hookAllMethods(c, mName, new HookBridge.HookCallback() {
+                    @Override
+                    protected void after(HookBridge.HookParam cb) {
+                        recordHost(cb.thisObject);
+                    }
+                });
             }
         }
     }
@@ -222,7 +324,6 @@ public class MainHook implements IXposedHookLoadPackage {
     private Map<String, Object> collectLiveTileMap() {
         Map<String, Object> map = new LinkedHashMap<>();
 
-        // 1) 从所有已捕获的 Host 拉取
         List<Object> hosts = new ArrayList<>();
         synchronized (sQsHostRefs) {
             sQsHostRefs.removeIf(r -> r.get() == null);
@@ -235,7 +336,6 @@ public class MainHook implements IXposedHookLoadPackage {
             extractTilesFromHost(host, map);
         }
 
-        // 2) 合并直接从 QSTileImpl 捕获到的活体磁贴
         for (Map.Entry<String, WeakReference<Object>> e : sDiscoveredTiles.entrySet()) {
             Object tile = e.getValue().get();
             if (tile == null) {
@@ -288,9 +388,6 @@ public class MainHook implements IXposedHookLoadPackage {
         } catch (Throwable ignored) {}
     }
 
-    /**
-     * Android 15/16 CurrentTilesInteractor 的 TileModel 包装类内含 tile 字段，自动解包。
-     */
     private Object unwrapTileModel(Object item) {
         if (item == null) return null;
         try {
@@ -307,11 +404,8 @@ public class MainHook implements IXposedHookLoadPackage {
             Object s = tile.getClass().getMethod("getTileSpec").invoke(tile);
             if (s != null) return s.toString();
         } catch (Throwable ignored) {}
-        try {
-            Object s = XposedHelpers.getObjectField(tile, "mTileSpec");
-            if (s != null) return s.toString();
-        } catch (Throwable ignored) {}
-        return "";
+        Object s = HookBridge.getObjectField(tile, "mTileSpec");
+        return s != null ? s.toString() : "";
     }
 
     private String readTileLabel(Object tile) {
@@ -319,7 +413,7 @@ public class MainHook implements IXposedHookLoadPackage {
         try {
             Object state = tile.getClass().getMethod("getState").invoke(tile);
             if (state != null) {
-                Object label = XposedHelpers.getObjectField(state, "label");
+                Object label = HookBridge.getObjectField(state, "label");
                 if (label != null && label.toString().trim().length() > 0) {
                     return label.toString().trim();
                 }
@@ -349,10 +443,9 @@ public class MainHook implements IXposedHookLoadPackage {
                 labels.add(label != null && !label.isEmpty() ? label : spec);
             }
         } catch (Throwable t) {
-            XposedBridge.log("CapsuleBar collect tiles fail: " + t);
+            HookBridge.log("CapsuleBar collect tiles fail: " + t);
         }
 
-        // 通道 3 兜底：从 Settings.Secure.sysui_qs_tiles 补充尚未实例化的磁贴 spec
         try {
             String raw = Settings.Secure.getString(context.getContentResolver(), "sysui_qs_tiles");
             if (raw != null && !raw.trim().isEmpty()) {
@@ -372,9 +465,8 @@ public class MainHook implements IXposedHookLoadPackage {
         reply.putStringArrayListExtra(GestureConfig.EXTRA_TILE_LABELS, labels);
         try {
             context.sendBroadcast(reply);
-            XposedBridge.log("CapsuleBar sent live tiles count=" + specs.size());
         } catch (Throwable t) {
-            XposedBridge.log("CapsuleBar send tiles reply fail: " + t);
+            HookBridge.log("CapsuleBar send tiles reply fail: " + t);
         }
     }
 
@@ -450,7 +542,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 final Method fM = clickOne;
                 new Handler(Looper.getMainLooper()).post(() -> {
                     try { fM.invoke(tile, new Object[]{null}); }
-                    catch (Throwable t) { XposedBridge.log("CapsuleBar click(1) err: " + t); }
+                    catch (Throwable t) { HookBridge.log("CapsuleBar click(1) err: " + t); }
                 });
                 return true;
             }
@@ -458,11 +550,10 @@ public class MainHook implements IXposedHookLoadPackage {
                 final Method fM = clickZero;
                 new Handler(Looper.getMainLooper()).post(() -> {
                     try { fM.invoke(tile); }
-                    catch (Throwable t) { XposedBridge.log("CapsuleBar click(0) err: " + t); }
+                    catch (Throwable t) { HookBridge.log("CapsuleBar click(0) err: " + t); }
                 });
                 return true;
             }
-            // 兜底：尝试受保护的 handleClick
             Class<?> c = tile.getClass();
             while (c != null && c != Object.class) {
                 for (Method m : c.getDeclaredMethods()) {
@@ -474,7 +565,7 @@ public class MainHook implements IXposedHookLoadPackage {
                                 if (fM.getParameterTypes().length == 1) fM.invoke(tile, new Object[]{null});
                                 else fM.invoke(tile);
                             } catch (Throwable t) {
-                                XposedBridge.log("CapsuleBar handleClick err: " + t);
+                                HookBridge.log("CapsuleBar handleClick err: " + t);
                             }
                         });
                         return true;
@@ -483,12 +574,12 @@ public class MainHook implements IXposedHookLoadPackage {
                 c = c.getSuperclass();
             }
         } catch (Throwable t) {
-            XposedBridge.log("CapsuleBar invokeTileClick fail: " + t);
+            HookBridge.log("CapsuleBar invokeTileClick fail: " + t);
         }
         return false;
     }
 
-    // ==================== 隐藏原生图标（信号/Wi-Fi/电池/无卡/VPN钥匙） ====================
+    // ==================== 隐藏原生图标（信号/双卡叠层/Wi-Fi/电池/无卡/钥匙） ====================
 
     private boolean isSignalOrWifiView(Object obj) {
         if (!(obj instanceof View)) return false;
@@ -507,39 +598,64 @@ public class MainHook implements IXposedHookLoadPackage {
         Class<?> curr = startClass;
         while (curr != null && curr != ViewGroup.class && curr != View.class && curr != Object.class) {
             if (sHookedClasses.add(curr)) {
-                try {
-                    XposedBridge.hookAllMethods(curr, "isIconVisible", new XC_MethodHook() {
-                        @Override
-                        protected void beforeHookedMethod(MethodHookParam param) {
-                            if (isSignalOrWifiView(param.thisObject)) {
-                                param.setResult(false);
-                            }
+                HookBridge.hookAllMethods(curr, "isIconVisible", new HookBridge.HookCallback() {
+                    @Override
+                    protected void before(HookBridge.HookParam cb) {
+                        if (isSignalOrWifiView(cb.thisObject)) {
+                            cb.returnAndSkip(false);
                         }
-                    });
-                } catch (Throwable ignored) {}
-                try {
-                    XposedBridge.hookAllMethods(curr, "getVisibleState", new XC_MethodHook() {
-                        @Override
-                        protected void beforeHookedMethod(MethodHookParam param) {
-                            if (isSignalOrWifiView(param.thisObject)) {
-                                param.setResult(2);
-                            }
+                    }
+                });
+                HookBridge.hookAllMethods(curr, "getVisibleState", new HookBridge.HookCallback() {
+                    @Override
+                    protected void before(HookBridge.HookParam cb) {
+                        if (isSignalOrWifiView(cb.thisObject)) {
+                            cb.returnAndSkip(2);
                         }
-                    });
-                } catch (Throwable ignored) {}
-                try {
-                    XposedBridge.hookAllMethods(curr, "setVisibleState", new XC_MethodHook() {
-                        @Override
-                        protected void beforeHookedMethod(MethodHookParam param) {
-                            if (isSignalOrWifiView(param.thisObject) && param.args != null && param.args.length > 0) {
-                                param.args[0] = 2;
-                            }
+                    }
+                });
+                HookBridge.hookAllMethods(curr, "setVisibleState", new HookBridge.HookCallback() {
+                    @Override
+                    protected void before(HookBridge.HookParam cb) {
+                        Object[] args = cb.args;
+                        if (isSignalOrWifiView(cb.thisObject) && args != null && args.length > 0) {
+                            cb.setArg(0, 2);
                         }
-                    });
-                } catch (Throwable ignored) {}
+                    }
+                });
             }
             curr = curr.getSuperclass();
         }
+    }
+
+    private void hookSlotVisibilityClass(Class<?> ic) {
+        if (ic == null) return;
+        HookBridge.hookAllMethods(ic, "isIconVisible", new HookBridge.HookCallback() {
+            @Override
+            protected void before(HookBridge.HookParam cb) {
+                if (cb.thisObject instanceof View && isHiddenSlotIcon((View) cb.thisObject)) {
+                    cb.returnAndSkip(false);
+                }
+            }
+        });
+        HookBridge.hookAllMethods(ic, "getVisibleState", new HookBridge.HookCallback() {
+            @Override
+            protected void before(HookBridge.HookParam cb) {
+                if (cb.thisObject instanceof View && isHiddenSlotIcon((View) cb.thisObject)) {
+                    cb.returnAndSkip(2);
+                }
+            }
+        });
+        HookBridge.hookAllMethods(ic, "setVisibleState", new HookBridge.HookCallback() {
+            @Override
+            protected void before(HookBridge.HookParam cb) {
+                Object[] args = cb.args;
+                if (cb.thisObject instanceof View && isHiddenSlotIcon((View) cb.thisObject)
+                        && args != null && args.length > 0) {
+                    cb.setArg(0, 2);
+                }
+            }
+        });
     }
 
     private void collapseModernSignalSlots(ClassLoader cl) {
@@ -552,14 +668,16 @@ public class MainHook implements IXposedHookLoadPackage {
             "com.oplus.systemui.statusbar.phone.signal.widget.OplusModernStatusBarMobileView"
         };
         for (String clsName : slotClasses) {
-            Class<?> c = XposedHelpers.findClassIfExists(clsName, cl);
+            Class<?> c = HookBridge.findClassIfExists(clsName, cl);
             if (c == null) continue;
             hookHierarchyVisibility(c);
-            XposedBridge.hookAllConstructors(c, new XC_MethodHook() {
+            HookBridge.hookAllConstructors(c, new HookBridge.HookCallback() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    final View v = (View) param.thisObject;
-                    v.post(() -> deferredGoneIfNotQs(v, 0));
+                protected void after(HookBridge.HookParam cb) {
+                    if (cb.thisObject instanceof View) {
+                        final View v = (View) cb.thisObject;
+                        v.post(() -> deferredGoneIfNotQs(v, 0));
+                    }
                 }
             });
         }
@@ -569,39 +687,18 @@ public class MainHook implements IXposedHookLoadPackage {
             "com.oplus.systemui.statusbar.widget.StatIconView"
         };
         for (String icName : statusIconClasses) {
-            Class<?> ic = XposedHelpers.findClassIfExists(icName, cl);
-            if (ic == null) continue;
-            try {
-                XposedBridge.hookAllMethods(ic, "isIconVisible", new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam param) {
-                        if (param.thisObject instanceof View && isHiddenSlotIcon((View) param.thisObject)) {
-                            param.setResult(false);
-                        }
-                    }
-                });
-            } catch (Throwable ignored) {}
-            try {
-                XposedBridge.hookAllMethods(ic, "setVisibleState", new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam param) {
-                        if (param.thisObject instanceof View && isHiddenSlotIcon((View) param.thisObject)
-                                && param.args != null && param.args.length > 0) {
-                            param.args[0] = 2;
-                        }
-                    }
-                });
-            } catch (Throwable ignored) {}
+            hookSlotVisibilityClass(HookBridge.findClassIfExists(icName, cl));
         }
 
-        Class<?> iconContainerClass = XposedHelpers.findClassIfExists(
+        Class<?> iconContainerClass = HookBridge.findClassIfExists(
                 "com.android.systemui.statusbar.phone.StatusIconContainer", cl);
         if (iconContainerClass != null) {
-            XposedBridge.hookAllMethods(iconContainerClass, "onViewAdded", new XC_MethodHook() {
+            HookBridge.hookAllMethods(iconContainerClass, "onViewAdded", new HookBridge.HookCallback() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    if (param.args != null && param.args.length > 0 && param.args[0] instanceof View) {
-                        View child = (View) param.args[0];
+                protected void after(HookBridge.HookParam cb) {
+                    Object[] args = cb.args;
+                    if (args != null && args.length > 0 && args[0] instanceof View) {
+                        View child = (View) args[0];
                         if (!"circular_status_view".equals(child.getTag()) && !isInsideQuickStatusBar(child)) {
                             if (isSlotIconClass(child)) {
                                 String slot = readStatIconSlot(child);
@@ -649,13 +746,19 @@ public class MainHook implements IXposedHookLoadPackage {
         String cn = v.getClass().getName();
         return cn.endsWith("StatIconView")
                 || cn.endsWith("StatusBarIconView")
-                || cn.contains("StatusBarIconView");
+                || cn.contains("StatusBarIconView")
+                || cn.endsWith("SingleBindableStatusBarIconView");
     }
 
     private boolean isTargetHiddenSlot(String slot) {
         if (slot == null) return false;
         String lower = slot.toLowerCase(Locale.US);
-        return lower.contains("nosim") || lower.contains("vpn");
+        // 覆盖：无卡(nosim)、原生钥匙(vpn)、Android 17 双卡合并(mobile_stacked/mobile)、wifi
+        return lower.contains("nosim")
+                || lower.contains("vpn")
+                || lower.contains("mobile")
+                || lower.contains("stacked")
+                || lower.equals("wifi");
     }
 
     private boolean isHiddenSlotIcon(View v) {
@@ -667,8 +770,17 @@ public class MainHook implements IXposedHookLoadPackage {
 
     private void killSlotIcon(View child, String slot) {
         child.setVisibility(View.GONE);
-        try { ((android.widget.ImageView) child).setImageDrawable(null); }
-        catch (Throwable ignored) {}
+        if (child instanceof android.widget.ImageView) {
+            try { ((android.widget.ImageView) child).setImageDrawable(null); }
+            catch (Throwable ignored) {}
+        } else {
+            ViewGroup.LayoutParams lp = child.getLayoutParams();
+            if (lp != null && (lp.width != 0 || lp.height != 0)) {
+                lp.width = 0;
+                lp.height = 0;
+                child.setLayoutParams(lp);
+            }
+        }
     }
 
     private int resolveDataSlot(View view) {
@@ -702,7 +814,8 @@ public class MainHook implements IXposedHookLoadPackage {
             int levels = 0;
             while (c != null && c != Object.class && levels < 6) {
                 for (Field f : c.getDeclaredFields()) {
-                    if ("mSlot".equals(f.getName()) && f.getType() == String.class) {
+                    String fn = f.getName();
+                    if (("mSlot".equals(fn) || "slot".equals(fn)) && f.getType() == String.class) {
                         f.setAccessible(true);
                         return (String) f.get(v);
                     }
@@ -732,7 +845,8 @@ public class MainHook implements IXposedHookLoadPackage {
             if (id != View.NO_ID && id > 0) {
                 try {
                     String name = p.getResources().getResourceEntryName(id);
-                    if (name.contains("quick_status_bar") || name.contains("qs_header")) {
+                    if (name.contains("quick_status_bar") || name.contains("qs_header")
+                            || name.contains("shade_header")) {
                         return true;
                     }
                 } catch (Throwable ignored) {}
@@ -744,17 +858,20 @@ public class MainHook implements IXposedHookLoadPackage {
     }
 
     private void hideNativeBatteryViews(ClassLoader cl) {
-        XposedHelpers.findAndHookMethod(View.class, "setVisibility", int.class, new XC_MethodHook() {
+        HookBridge.findAndHookMethod(View.class, "setVisibility", new Class<?>[]{int.class}, new HookBridge.HookCallback() {
             @Override
-            protected void beforeHookedMethod(MethodHookParam param) {
-                if ((int) param.args[0] == View.GONE) return;
-                Object obj = param.thisObject;
+            protected void before(HookBridge.HookParam cb) {
+                Object[] args = cb.args;
+                if (args == null || args.length == 0 || ((int) args[0]) == View.GONE) return;
+                Object obj = cb.thisObject;
                 if (isSignalOrWifiView(obj) || (obj instanceof View && isBatteryRelatedView((View) obj))) {
-                    param.args[0] = View.GONE;
+                    cb.setArg(0, View.GONE);
                 } else if (obj instanceof View && isHiddenSlotIcon((View) obj)) {
-                    param.args[0] = View.GONE;
-                    try { ((android.widget.ImageView) obj).setImageDrawable(null); }
-                    catch (Throwable ignored) {}
+                    cb.setArg(0, View.GONE);
+                    if (obj instanceof android.widget.ImageView) {
+                        try { ((android.widget.ImageView) obj).setImageDrawable(null); }
+                        catch (Throwable ignored) {}
+                    }
                 }
             }
         });
@@ -766,50 +883,52 @@ public class MainHook implements IXposedHookLoadPackage {
             "com.oplus.systemui.statusbar.pipeline.battery.ui.view.BaseBatteryMeterView"
         };
         for (String clsName : batClasses) {
-            Class<?> c = XposedHelpers.findClassIfExists(clsName, cl);
+            Class<?> c = HookBridge.findClassIfExists(clsName, cl);
             if (c == null) continue;
-            XposedBridge.hookAllConstructors(c, new XC_MethodHook() {
+            HookBridge.hookAllConstructors(c, new HookBridge.HookCallback() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    final View v = (View) param.thisObject;
-                    v.post(() -> deferredGoneIfNotQs(v, 0));
+                protected void after(HookBridge.HookParam cb) {
+                    if (cb.thisObject instanceof View) {
+                        final View v = (View) cb.thisObject;
+                        v.post(() -> deferredGoneIfNotQs(v, 0));
+                    }
                 }
             });
         }
     }
 
     private void hookDarkColorChange(ClassLoader cl) {
-        Class<?> darkImpl = XposedHelpers.findClassIfExists(
+        Class<?> darkImpl = HookBridge.findClassIfExists(
                 "com.android.systemui.statusbar.phone.DarkIconDispatcherImpl", cl);
         if (darkImpl != null) {
             String[] tintMethodNames = new String[]{
                     "applyIconTint", "applyIconTint$3", "applyDarkIntensity", "setIconsDarkArea"
             };
             for (String m : tintMethodNames) {
-                try {
-                    XposedBridge.hookAllMethods(darkImpl, m, new XC_MethodHook() {
-                        @Override
-                        protected void afterHookedMethod(MethodHookParam param) {
-                            try {
-                                int tint = (int) XposedHelpers.getObjectField(param.thisObject, "mIconTint");
-                                List<CircularStatusView> alive = new ArrayList<>();
-                                synchronized (sActiveViews) {
-                                    sActiveViews.removeIf(r -> r.get() == null);
-                                    for (WeakReference<CircularStatusView> r : sActiveViews) {
-                                        CircularStatusView v = r.get();
-                                        if (v != null) alive.add(v);
-                                    }
+                HookBridge.hookAllMethods(darkImpl, m, new HookBridge.HookCallback() {
+                    @Override
+                    protected void after(HookBridge.HookParam cb) {
+                        try {
+                            Object tintObj = HookBridge.getObjectField(cb.thisObject, "mIconTint");
+                            if (!(tintObj instanceof Integer)) return;
+                            int tint = (Integer) tintObj;
+                            List<CircularStatusView> alive = new ArrayList<>();
+                            synchronized (sActiveViews) {
+                                sActiveViews.removeIf(r -> r.get() == null);
+                                for (WeakReference<CircularStatusView> r : sActiveViews) {
+                                    CircularStatusView v = r.get();
+                                    if (v != null) alive.add(v);
                                 }
-                                for (CircularStatusView v : alive) {
-                                    if (v.tintColor != tint) {
-                                        v.tintColor = tint;
-                                        v.postInvalidate();
-                                    }
+                            }
+                            for (CircularStatusView v : alive) {
+                                if (v.tintColor != tint) {
+                                    v.tintColor = tint;
+                                    v.postInvalidate();
                                 }
-                            } catch (Throwable ignored) {}
-                        }
-                    });
-                } catch (Throwable ignored) {}
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+                });
             }
         }
     }
@@ -817,44 +936,34 @@ public class MainHook implements IXposedHookLoadPackage {
     // ==================== 容器挂载与数据绑定 ====================
 
     private void hookStatusBarContainers(ClassLoader cl) {
-        Class<?> phoneSbClass = XposedHelpers.findClassIfExists(
+        Class<?> phoneSbClass = HookBridge.findClassIfExists(
                 "com.android.systemui.statusbar.phone.PhoneStatusBarView", cl);
         if (phoneSbClass != null) {
-            XposedHelpers.findAndHookMethod(phoneSbClass, "onFinishInflate", new XC_MethodHook() {
+            HookBridge.findAndHookMethod(phoneSbClass, "onFinishInflate", new Class<?>[0], new HookBridge.HookCallback() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    tryAttachToRoot((View) param.thisObject);
+                protected void after(HookBridge.HookParam cb) {
+                    if (cb.thisObject instanceof View) {
+                        tryAttachToRoot((View) cb.thisObject, false);
+                    }
                 }
             });
         }
 
-        Class<?> fragClass = XposedHelpers.findClassIfExists(
+        Class<?> fragClass = HookBridge.findClassIfExists(
                 "com.android.systemui.statusbar.phone.fragment.CollapsedStatusBarFragment", cl);
         if (fragClass != null) {
-            XposedHelpers.findAndHookMethod(fragClass, "onViewCreated", View.class, Bundle.class, new XC_MethodHook() {
+            HookBridge.findAndHookMethod(fragClass, "onViewCreated", new Class<?>[]{View.class, Bundle.class}, new HookBridge.HookCallback() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    tryAttachToRoot((View) param.args[0]);
+                protected void after(HookBridge.HookParam cb) {
+                    Object[] args = cb.args;
+                    if (args != null && args.length > 0 && args[0] instanceof View) {
+                        tryAttachToRoot((View) args[0], false);
+                    }
                 }
             });
         }
 
-        Class<?> kgSbClass = XposedHelpers.findClassIfExists(
-                "com.android.systemui.statusbar.phone.KeyguardStatusBarView", cl);
-        if (kgSbClass != null) {
-            boolean declared = false;
-            for (Method m : kgSbClass.getDeclaredMethods()) {
-                if ("onFinishInflate".equals(m.getName())) { declared = true; break; }
-            }
-            if (declared) {
-                XposedHelpers.findAndHookMethod(kgSbClass, "onFinishInflate", new XC_MethodHook() {
-                    @Override
-                    protected void afterHookedMethod(MethodHookParam param) {
-                        tryAttachToRoot((View) param.thisObject);
-                    }
-                });
-            }
-        }
+        // 锁屏不挂载胶囊，保持锁屏原生状态栏干净无重影
     }
 
     private void purgeNativeChildrenRecursive(ViewGroup vg) {
@@ -893,13 +1002,17 @@ public class MainHook implements IXposedHookLoadPackage {
         return null;
     }
 
-    private void tryAttachToRoot(View rootView) {
+    private void tryAttachToRoot(View rootView, boolean allowDirectRootFallback) {
         if (rootView == null) return;
         Context context = rootView.getContext();
         ensureControlReceiver(context);
 
         if (rootView instanceof ViewGroup) {
             purgeNativeChildrenRecursive((ViewGroup) rootView);
+        }
+
+        if (rootView.findViewWithTag("circular_status_view") != null) {
+            return;
         }
 
         String[] candidateIds = new String[]{
@@ -936,6 +1049,12 @@ public class MainHook implements IXposedHookLoadPackage {
             }
         }
 
+        boolean isDirectOverlay = false;
+        if (targetContainer == null && allowDirectRootFallback && rootView instanceof ViewGroup) {
+            targetContainer = (ViewGroup) rootView;
+            isDirectOverlay = true;
+        }
+
         if (targetContainer == null || targetContainer.findViewWithTag("circular_status_view") != null) {
             return;
         }
@@ -943,20 +1062,22 @@ public class MainHook implements IXposedHookLoadPackage {
         targetContainer.setClipChildren(false);
         targetContainer.setClipToPadding(false);
 
-        targetContainer.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
-            @Override
-            public void onChildViewAdded(View parent, View child) {
-                if (!"circular_status_view".equals(child.getTag())) {
-                    if (isBatteryRelatedView(child) || isSignalOrWifiView(child)) {
-                        child.setVisibility(View.GONE);
-                    } else if (isHiddenSlotIcon(child)) {
-                        killSlotIcon(child, readStatIconSlot(child));
+        if (!isDirectOverlay) {
+            targetContainer.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
+                @Override
+                public void onChildViewAdded(View parent, View child) {
+                    if (!"circular_status_view".equals(child.getTag())) {
+                        if (isBatteryRelatedView(child) || isSignalOrWifiView(child)) {
+                            child.setVisibility(View.GONE);
+                        } else if (isHiddenSlotIcon(child)) {
+                            killSlotIcon(child, readStatIconSlot(child));
+                        }
                     }
                 }
-            }
-            @Override
-            public void onChildViewRemoved(View parent, View child) {}
-        });
+                @Override
+                public void onChildViewRemoved(View parent, View child) {}
+            });
+        }
 
         CircularStatusView circularView = new CircularStatusView(context);
         circularView.setTag("circular_status_view");
@@ -964,12 +1085,10 @@ public class MainHook implements IXposedHookLoadPackage {
         circularView.hasGestureActive = sConfig.hasAnyGesture();
         circularView.lowBattThreshold = sConfig.lowBattThreshold;
 
-        // 单击手势
         circularView.setOnClickListener(v -> GestureExecutor.execute(
                 context, sConfig.tapAction, sConfig.tapTileSpec,
                 sConfig.toastEnabled, this::toggleQsTile));
 
-        // 长按手势
         circularView.setOnLongClickListener(v -> {
             if (GestureConfig.ACTION_NONE.equals(sConfig.longAction)) return false;
             GestureExecutor.execute(
@@ -979,13 +1098,25 @@ public class MainHook implements IXposedHookLoadPackage {
         });
 
         float density = context.getResources().getDisplayMetrics().density;
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        lp.gravity = Gravity.CENTER_VERTICAL;
-        lp.setMarginStart((int) (2 * density));
-        lp.setMarginEnd((int) (2 * density));
+        ViewGroup.MarginLayoutParams lp;
+        if (targetContainer instanceof FrameLayout || isDirectOverlay) {
+            FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            flp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+            flp.setMarginEnd((int) (10 * density));
+            lp = flp;
+        } else {
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            llp.gravity = Gravity.CENTER_VERTICAL;
+            llp.setMarginStart((int) (2 * density));
+            llp.setMarginEnd((int) (2 * density));
+            lp = llp;
+        }
 
         targetContainer.addView(circularView, lp);
         synchronized (sActiveViews) {
@@ -1020,29 +1151,78 @@ public class MainHook implements IXposedHookLoadPackage {
                 }
             }, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
 
-            // 2. Wi-Fi 连接与强度监听
+            // 1.5 省电模式监听（开启时电量条变为莫奈规范黄色）
+            final PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                view.isPowerSaveMode = pm.isPowerSaveMode();
+                context.registerReceiver(new BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context ctx, Intent intent) {
+                        view.isPowerSaveMode = pm.isPowerSaveMode();
+                        view.postInvalidate();
+                    }
+                }, new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED));
+            }
+
+            // 2. 独立监听 Wi-Fi 与移动数据（避免开启虚拟专用网络后 defaultNetwork 切换导致 Wi-Fi 状态丢失）
             ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
             WifiManager wm = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-            NetworkRequest req = new NetworkRequest.Builder()
-                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build();
-            cm.registerNetworkCallback(req, new ConnectivityManager.NetworkCallback() {
-                @Override
-                public void onAvailable(Network network) {
-                    view.post(() -> { view.wifiConnected = true; view.invalidate(); });
-                }
-                @Override
-                public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
-                    int rssi = caps.getSignalStrength();
-                    int lvl = (rssi != SignalStrength.INVALID) ? wm.calculateSignalLevel(rssi) : 4;
-                    view.post(() -> { view.wifiConnected = true; view.wifiLevel = lvl; view.invalidate(); });
-                }
-                @Override
-                public void onLost(Network network) {
-                    view.post(() -> { view.wifiConnected = false; view.wifiLevel = 0; view.invalidate(); });
+            final boolean[] wifiUp = {false};
+            final int[] wifiLvl = {4};
+            final boolean[] cellUp = {false};
+
+            final Runnable applyNetIcon = () -> view.post(() -> {
+                boolean onWifi = wifiUp[0];
+                boolean onCell = !onWifi && cellUp[0];
+                int lvl = onWifi ? Math.max(1, wifiLvl[0]) : 0;
+                if (view.wifiConnected != onWifi || view.cellularDataActive != onCell || view.wifiLevel != lvl) {
+                    view.wifiConnected = onWifi;
+                    view.cellularDataActive = onCell;
+                    view.wifiLevel = lvl;
+                    view.invalidate();
                 }
             });
 
-            // 3. 虚拟专用网络三源状态探测（仅用于内部网络图标的莫奈取色指示）
+            NetworkRequest wifiReq = new NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build();
+            cm.registerNetworkCallback(wifiReq, new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network network) {
+                    wifiUp[0] = true;
+                    applyNetIcon.run();
+                }
+                @Override
+                public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                    wifiUp[0] = true;
+                    int rssi = caps.getSignalStrength();
+                    wifiLvl[0] = (rssi != SignalStrength.INVALID) ? wm.calculateSignalLevel(rssi) : 4;
+                    applyNetIcon.run();
+                }
+                @Override
+                public void onLost(Network network) {
+                    wifiUp[0] = false;
+                    wifiLvl[0] = 0;
+                    applyNetIcon.run();
+                }
+            });
+
+            NetworkRequest cellReq = new NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build();
+            cm.registerNetworkCallback(cellReq, new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network network) {
+                    cellUp[0] = true;
+                    applyNetIcon.run();
+                }
+                @Override
+                public void onLost(Network network) {
+                    cellUp[0] = false;
+                    applyNetIcon.run();
+                }
+            });
+
+            // 3. 虚拟专用网络三源状态探测（仅用于内部图标莫奈取色）
             final boolean[] mUp = {false}, mWifi = {false}, mCell = {false};
             final int[] mSlot = {-1};
             final boolean[] legacyUp = {false};
@@ -1094,7 +1274,7 @@ public class MainHook implements IXposedHookLoadPackage {
                     }
                 });
             } catch (Throwable t) {
-                XposedBridge.log("CapsuleBar VPN-listener FAIL: " + t);
+                HookBridge.log("CapsuleBar VPN-listener FAIL: " + t);
             }
 
             final Runnable pollLegacy = new Runnable() {
@@ -1135,7 +1315,7 @@ public class MainHook implements IXposedHookLoadPackage {
             SignalTracker tracker = new SignalTracker(context, sm, tm, view);
             tracker.register();
         } catch (Throwable t) {
-            XposedBridge.log("CapsuleBar 数据绑定异常: " + t.getMessage());
+            HookBridge.log("CapsuleBar 数据绑定异常: " + t.getMessage());
         }
     }
 
@@ -1200,12 +1380,11 @@ public class MainHook implements IXposedHookLoadPackage {
             try {
                 subs = sm.getActiveSubscriptionInfoList();
             } catch (Throwable t) {
-                XposedBridge.log("CapsuleBar 获取 SIM 列表异常: " + t.getMessage());
+                HookBridge.log("CapsuleBar 获取 SIM 列表异常: " + t.getMessage());
             }
 
             if (subs == null || subs.isEmpty()) {
                 view.post(() -> {
-                    // 无卡时 sim1/sim2 均置 -1，CircularStatusView 自动在底边保留 4 个变暗的点
                     view.sim1Level = -1;
                     view.sim2Level = -1;
                     view.sim1Is5G = false;
@@ -1305,7 +1484,6 @@ public class MainHook implements IXposedHookLoadPackage {
             try {
                 int nt = info.getNetworkType();
                 int ov = info.getOverrideNetworkType();
-                // 兼容 5G SA (NETWORK_TYPE_NR) 与 5G NSA / 5G+ (OVERRIDE_NETWORK_TYPE_NR_NSA / NR_ADVANCED)
                 boolean nr = (nt == TelephonyManager.NETWORK_TYPE_NR)
                         || (ov == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA)
                         || (ov == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_ADVANCED);
@@ -1316,7 +1494,7 @@ public class MainHook implements IXposedHookLoadPackage {
                     dispatchMeta();
                 }
             } catch (Throwable t) {
-                XposedBridge.log("CapsuleBar onDisplayInfoChanged 异常: " + t);
+                HookBridge.log("CapsuleBar onDisplayInfoChanged 异常: " + t);
             }
         }
 
