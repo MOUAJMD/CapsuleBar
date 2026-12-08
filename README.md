@@ -1,8 +1,8 @@
-# CapsuleBar v3.1（Modern Xposed API 100+）
+# CapsuleBar v3.0（Modern Xposed API 100+）
 
 通用 Android 状态栏聚合胶囊模块，已全面迁移至 **Modern Xposed API 100+**（`libxposed`），适配 OxygenOS 16 / ColorOS、LineageOS 17、Pixel Android 17 及 Android 12–17 类原生系统。
 
-## v3.1 更新亮点
+## v3.0 更新亮点
 
 - **迁移 Modern Xposed API 100+**：移除全部旧版 `legacy` Xposed 接口与 `MODE_WORLD_READABLE` 依赖，采用 `META-INF/xposed/` 标准元数据，消除 LSPosed 弃用警告。
 - **Android 17 专项适配**：
