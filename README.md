@@ -3,7 +3,7 @@
 通用 Android 状态栏聚合胶囊 LSPosed 模块（**Modern Xposed API 101+**）。  
 将状态栏原生电池、Wi-Fi、单/双卡信号点阵与虚拟专用网络状态聚合为一枚极简可交互图标，支持双样式切换、实时缩放微调、莫奈/自定义取色、锁屏状态栏覆盖与可自定义触摸手势。
 
-> 当前版本：`v3.2`（`versionCode: 60` · `libxposed API 101`）  
+> 当前版本：`v4.0`（`libxposed API 101`）  
 > 作用域：`系统界面`（`com.android.systemui`）
 
 ---
@@ -94,7 +94,7 @@ bash BUILD.sh
 A universal Android status bar capsule LSPosed module built on **Modern Xposed API 101+**.  
 CapsuleBar consolidates native battery, Wi-Fi, single/dual-SIM signal dots, and VPN status into one minimalist interactive indicator, featuring dual styles, real-time scaling and positioning, Monet/custom theming, optional lockscreen coverage, and customizable touch gestures.
 
-> Current Version: `v3.2` (`versionCode: 60` · `libxposed API 101`)  
+> Current Version: `v4.0` (`libxposed API 101`)  
 > Scope: `System UI` (`com.android.systemui`)
 
 ---
