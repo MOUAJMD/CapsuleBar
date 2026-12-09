@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CapsuleBar v3.0 (v49 · Modern Xposed API 101+) 一键构建脚本
+# CapsuleBar v5.0 (v73 · Modern Xposed API 101+) 一键构建脚本
 set -e
 cd "$(dirname "$0")"
 
@@ -8,7 +8,7 @@ D8_JAR="${D8_JAR:-$HOME/android-sdk/cmdline-tools/latest/lib/r8.jar}"
 AAPT2="${AAPT2:-$(command -v aapt2 || ls -d "$HOME"/android-sdk/build-tools/*/aapt2 2>/dev/null | tail -n 1)}"
 ZIPALIGN="${ZIPALIGN:-$(command -v zipalign || ls -d "$HOME"/android-sdk/build-tools/*/zipalign 2>/dev/null | tail -n 1)}"
 APKSIGNER="${APKSIGNER:-$(command -v apksigner || ls -d "$HOME"/android-sdk/build-tools/*/apksigner 2>/dev/null | tail -n 1)}"
-VER="${VER:-v3.0}"
+VER="${VER:-v5.0}"
 OUT_APK="CapsuleBar-$VER.apk"
 
 echo "▶ [1/6] aapt2 编译资源并链接清单"
@@ -28,8 +28,12 @@ echo "▶ [2/6] 编译 Java（libxposed API 101 存根 → 主源码）"
 find src/stub -name '*.java' > build/_stub_srcs.txt
 javac -source 17 -target 17 -cp "$PLATFORM_JAR" -d build/stub_classes @build/_stub_srcs.txt
 find src/main/java build/gen -name '*.java' > build/_main_srcs.txt
-javac -source 17 -target 17 -cp "$PLATFORM_JAR:build/stub_classes" \
-    -d build/classes @build/_main_srcs.txt 2>&1 | grep -v 'warning\|system modules' || true
+javac -source 17 -target 17 -Xlint:-options -cp "$PLATFORM_JAR:build/stub_classes" \
+    -d build/classes @build/_main_srcs.txt
+if [ ! -f build/classes/com/circular/evox/SettingsActivity.class ]; then
+    echo "❌ 编译失败：未生成 SettingsActivity.class" >&2
+    exit 1
+fi
 
 echo "▶ [3/6] D8 → classes.dex"
 java -cp "$D8_JAR" com.android.tools.r8.D8 \
