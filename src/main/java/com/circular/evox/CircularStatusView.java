@@ -10,54 +10,69 @@ import android.util.TypedValue;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewParent;
 import android.view.animation.DecelerateInterpolator;
 
 public class CircularStatusView extends View {
-    private boolean geoLogged = false;
     private static boolean sAliveLogged = false;
 
     public int batteryLevel = 91;
     public boolean isCharging = false;
 
-    // 左侧网络图标状态：
-    // wifiConnected == true -> 显示 Wi-Fi 图标
-    // !wifiConnected && cellularDataActive -> 显示移动数据流量图标（上下双箭头）
-    // 两者均未连接 -> 显示变暗的 Wi-Fi 图标
     public boolean wifiConnected = false;
     public int wifiLevel = 0;
     public boolean cellularDataActive = false;
 
-    // sim1Level / sim2Level: 0~4 表示信号强度，<0 表示未启用该卡
-    // 排版规则：
-    // - 双卡均启用：上方 SIM1，下方 SIM2
-    // - 仅启用单卡（无论 SIM1 还是 SIM2）：统一仅显示在下方，顶边闭合
-    // - 无卡：顶边闭合，下方保留 4 颗暗点
     public int sim1Level = -1;
     public int sim2Level = -1;
     public boolean sim1Is5G = false;
     public boolean sim2Is5G = false;
     public boolean sim1Roam = false;
     public boolean sim2Roam = false;
+    public String sim1NetGen = "4G";
+    public String sim2NetGen = "4G";
+    public int dataSlot = -1;
 
-    // 省电模式标记（开启省电模式时，电量条变为符合莫奈规范的黄色）
     public boolean isPowerSaveMode = false;
-    // 低电量红条阈值（低于或等于该值且未充电时，电量条变为莫奈规范红；0 表示关闭）
     public int lowBattThreshold = GestureConfig.DEFAULT_LOW_BATT_THRESHOLD;
 
-    // 虚拟专用网络路径指示
     public boolean vpnOnWifi = false;
     public int vpnCellularSlot = -1;
 
-    // 手势交互开关
+    // 外观、缩放与颜色配置（支持热更新）
+    public String style = GestureConfig.STYLE_CAPSULE;
+    public int scalePercent = 100;
+    public int offsetXdp = 0;
+    public int offsetYdp = 0;
+    public String colorMode = GestureConfig.COLOR_MODE_MONET;
+    public int customChargeColor = GestureConfig.DEFAULT_CUSTOM_CHARGE_COLOR;
+    public int customLowBattColor = GestureConfig.DEFAULT_CUSTOM_LOW_BATT_COLOR;
+    public int customPowerSaveColor = GestureConfig.DEFAULT_CUSTOM_POWER_SAVE_COLOR;
+    public int customVpnColor = GestureConfig.DEFAULT_CUSTOM_VPN_COLOR;
+    public int innerGapDp = 0;
+    public String cellDisplayMode = GestureConfig.CELL_DISPLAY_ICON;
+    public boolean capsuleFillEnabled = false;
+    public int capsuleFillColor = GestureConfig.DEFAULT_CAPSULE_FILL_COLOR;
+    public int capsuleFillAlpha = GestureConfig.DEFAULT_CAPSULE_FILL_ALPHA;
+
     public boolean hapticEnabled = true;
     public boolean hasGestureActive = true;
 
-    public float widthDp = 50f;
-    public float heightDp = 22.5f;
+    public float baseCapsuleWidthDp = 50f;
+    public float baseRingWidthDp = 28f;
+    public float baseRingHeightDp = 26f;
+    public float baseHeightDp = 22.5f;
     public int tintColor = Color.WHITE;
 
     private float chargeAnimFraction = 1f;
     private ValueAnimator chargeAnimator;
+
+    // 触摸防劫持下拉状态栏：记录按下坐标，一旦检测纵向/大幅滑动即立刻交还状态栏
+    private float downRawX = 0f;
+    private float downRawY = 0f;
+    private boolean passedToShade = false;
+    private final int touchSlop;
 
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -69,6 +84,8 @@ public class CircularStatusView extends View {
 
     public CircularStatusView(Context context) {
         super(context);
+        touchSlop = Math.max(8, ViewConfiguration.get(context).getScaledTouchSlop());
+
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setStrokeCap(Paint.Cap.ROUND);
         strokePaint.setStrokeJoin(Paint.Join.ROUND);
@@ -78,6 +95,75 @@ public class CircularStatusView extends View {
         textPaint.setTextAlign(Paint.Align.LEFT);
         textPaint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         textPaint.setFakeBoldText(true);
+    }
+
+    public void applyVisualConfig(GestureConfig cfg) {
+        if (cfg == null) return;
+        boolean layoutChanged = !cfg.style.equals(this.style) || this.scalePercent != cfg.scalePercent;
+        this.style = cfg.style;
+        this.scalePercent = GestureConfig.clampScale(cfg.scalePercent);
+        this.offsetXdp = GestureConfig.clampOffsetX(cfg.offsetXdp);
+        this.offsetYdp = GestureConfig.clampOffsetY(cfg.offsetYdp);
+        this.lowBattThreshold = cfg.lowBattThreshold;
+        this.colorMode = cfg.colorMode;
+        this.customChargeColor = cfg.customChargeColor;
+        this.customLowBattColor = cfg.customLowBattColor;
+        this.customPowerSaveColor = cfg.customPowerSaveColor;
+        this.customVpnColor = cfg.customVpnColor;
+        this.innerGapDp = GestureConfig.clampInnerGap(cfg.innerGapDp);
+        this.cellDisplayMode = cfg.cellDisplayMode != null ? cfg.cellDisplayMode : GestureConfig.CELL_DISPLAY_ICON;
+        this.capsuleFillEnabled = cfg.capsuleFillEnabled;
+        this.capsuleFillColor = cfg.capsuleFillColor;
+        this.capsuleFillAlpha = GestureConfig.clampFillAlpha(cfg.capsuleFillAlpha);
+        this.hapticEnabled = cfg.hapticEnabled;
+        this.hasGestureActive = cfg.hasAnyGesture();
+
+        syncOffsetXLayout();
+        setTranslationY(dp2px(this.offsetYdp));
+        if (layoutChanged) {
+            requestLayout();
+        }
+        invalidate();
+    }
+
+    /**
+     * 将水平偏移 (offsetXdp) 优先转换为父容器边距（Compose FrameLayout Wrapper 或常规 LinearLayout），
+     * 让父布局真实感知占用宽度，避免负偏移时与左侧闹钟/勿扰/网速图标重叠。
+     */
+    public void syncOffsetXLayout() {
+        android.view.ViewParent parent = getParent();
+        android.view.ViewGroup.LayoutParams rawLp = getLayoutParams();
+        if (parent instanceof android.widget.FrameLayout
+                && "capsulebar_compose_wrapper".equals(((android.widget.FrameLayout) parent).getTag())
+                && rawLp instanceof android.widget.FrameLayout.LayoutParams) {
+            if (getTranslationX() != 0f) setTranslationX(0f);
+            android.widget.FrameLayout.LayoutParams flp = (android.widget.FrameLayout.LayoutParams) rawLp;
+            int leftM = (this.offsetXdp > 0) ? Math.round(dp2px(this.offsetXdp)) : 0;
+            int rightM = (this.offsetXdp < 0) ? Math.round(dp2px(-this.offsetXdp)) : 0;
+            if (flp.leftMargin != leftM || flp.rightMargin != rightM) {
+                flp.leftMargin = leftM;
+                flp.rightMargin = rightM;
+                setLayoutParams(flp);
+                ((android.view.View) parent).requestLayout();
+            }
+            return;
+        }
+        if (parent instanceof android.widget.LinearLayout
+                && rawLp instanceof android.widget.LinearLayout.LayoutParams) {
+            if (getTranslationX() != 0f) setTranslationX(0f);
+            android.widget.LinearLayout.LayoutParams llp = (android.widget.LinearLayout.LayoutParams) rawLp;
+            int baseM = Math.round(dp2px(2f));
+            int leftM = baseM + ((this.offsetXdp > 0) ? Math.round(dp2px(this.offsetXdp)) : 0);
+            int rightM = baseM + ((this.offsetXdp < 0) ? Math.round(dp2px(-this.offsetXdp)) : 0);
+            if (llp.leftMargin != leftM || llp.rightMargin != rightM) {
+                llp.leftMargin = leftM;
+                llp.rightMargin = rightM;
+                setLayoutParams(llp);
+                ((android.view.View) parent).requestLayout();
+            }
+            return;
+        }
+        setTranslationX(dp2px(this.offsetXdp));
     }
 
     private float dp2px(float dp) {
@@ -128,6 +214,8 @@ public class CircularStatusView extends View {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        syncOffsetXLayout();
+        setTranslationY(dp2px(offsetYdp));
         if (isCharging && chargeAnimFraction < 1f && chargeAnimator == null) {
             startChargeAnimationOnce();
         }
@@ -142,7 +230,17 @@ public class CircularStatusView extends View {
         super.onDetachedFromWindow();
     }
 
-    private int resolveMonetColor() {
+    private boolean isCustomColorMode() {
+        return GestureConfig.COLOR_MODE_CUSTOM.equals(colorMode);
+    }
+
+    private boolean isAccentDisabled() {
+        return GestureConfig.COLOR_MODE_OFF.equals(colorMode);
+    }
+
+    private int resolveChargeBarColor() {
+        if (isAccentDisabled()) return tintColor;
+        if (isCustomColorMode()) return customChargeColor;
         int col = lookupSystemColor(new String[]{
                 "system_accent1_200",
                 "system_accent1_300",
@@ -157,7 +255,9 @@ public class CircularStatusView extends View {
         return Color.parseColor("#60A5FA");
     }
 
-    private int resolveVpnMonetColor() {
+    private int resolveVpnAccentColor() {
+        if (isAccentDisabled()) return tintColor;
+        if (isCustomColorMode()) return customVpnColor;
         boolean isDarkIcons = isDarkColor(tintColor);
         String[] resNames = isDarkIcons
                 ? new String[]{"system_accent1_500", "system_accent1_400", "system_accent1_600"}
@@ -165,7 +265,7 @@ public class CircularStatusView extends View {
         int col = lookupSystemColor(resNames);
         if (col != 0) return col;
 
-        int base = resolveMonetColor();
+        int base = resolveChargeBarColor();
         float[] hsv = new float[3];
         Color.colorToHSV(base, hsv);
         hsv[1] = Math.min(1f, hsv[1] * 1.15f);
@@ -173,7 +273,9 @@ public class CircularStatusView extends View {
         return Color.HSVToColor(hsv);
     }
 
-    private int resolveMonetErrorRed() {
+    private int resolveLowBattColor() {
+        if (isAccentDisabled()) return tintColor;
+        if (isCustomColorMode()) return customLowBattColor;
         boolean isDarkIcons = isDarkColor(tintColor);
         String[] resNames = isDarkIcons
                 ? new String[]{"system_error_600", "system_error_500"}
@@ -183,11 +285,9 @@ public class CircularStatusView extends View {
         return isDarkIcons ? Color.parseColor("#BA1A1A") : Color.parseColor("#FF897D");
     }
 
-    /**
-     * 省电模式电量条使用的 Material 3 / 莫奈规范警示黄：
-     * 深色状态栏使用柔和明亮的 Tone 80 (#FDD663)，浅色状态栏使用高对比 Tone 40 (#B87D00)。
-     */
-    private int resolveMonetPowerSaveYellow() {
+    private int resolvePowerSaveColor() {
+        if (isAccentDisabled()) return tintColor;
+        if (isCustomColorMode()) return customPowerSaveColor;
         boolean isDarkIcons = isDarkColor(tintColor);
         return isDarkIcons ? Color.parseColor("#B87D00") : Color.parseColor("#FDD663");
     }
@@ -213,8 +313,12 @@ public class CircularStatusView extends View {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int wPx = (int) dp2px(widthDp);
-        int hPx = (int) dp2px(heightDp);
+        float scale = scalePercent / 100f;
+        boolean isRing = GestureConfig.STYLE_RING.equals(style);
+        float baseW = isRing ? baseRingWidthDp : baseCapsuleWidthDp;
+        float baseH = isRing ? baseRingHeightDp : baseHeightDp;
+        int wPx = Math.max(1, Math.round(dp2px(baseW * scale)));
+        int hPx = Math.max(1, Math.round(dp2px(baseH * scale)));
         setMeasuredDimension(wPx, hPx);
     }
 
@@ -227,9 +331,123 @@ public class CircularStatusView extends View {
 
         if (!sAliveLogged) {
             sAliveLogged = true;
-            HookBridge.log("CapsuleBar ALIVE v50 (API 101) w=" + (int) w + " h=" + (int) h);
+            HookBridge.log("CapsuleBar ALIVE v73 (v5.0 · API 101) style=" + style + " w=" + (int) w + " h=" + (int) h);
         }
 
+        try {
+            if (GestureConfig.STYLE_RING.equals(style)) {
+                drawRingStyle(canvas, w, h);
+            } else {
+                drawCapsuleStyle(canvas, w, h);
+            }
+        } catch (Throwable t) {
+            HookBridge.log("CapsuleBar onDraw err: " + t);
+        }
+    }
+
+    private int resolveActiveBatteryBarColor() {
+        boolean isLowBattRed = (lowBattThreshold > 0 && batteryLevel <= lowBattThreshold);
+        return isCharging
+                ? resolveChargeBarColor()
+                : (isLowBattRed
+                        ? resolveLowBattColor()
+                        : (isPowerSaveMode ? resolvePowerSaveColor() : tintColor));
+    }
+
+    /**
+     * 新增环形样式：上方开放底口圆环电量进度 + 中央 Wi-Fi/流量图标 + 底部开口单卡单行/双卡双行点阵（上 SIM1 下 SIM2）。
+     */
+    private void drawRingStyle(Canvas canvas, float w, float h) {
+        float minDim = Math.min(w, h);
+        float strokeW = minDim * 0.072f;
+        float pad = strokeW * 0.85f;
+        float cx = w / 2f;
+        float radius = (minDim - pad * 2f) / 2f;
+        float cy = pad + radius;
+
+        RectF arcRect = new RectF(cx - radius, cy - radius, cx + radius, cy + radius);
+        if (capsuleFillEnabled) {
+            drawInteriorFill(canvas, arcRect, radius, true);
+        }
+        // 开放底口圆弧：左下 148° 顺时针扫过顶部到右下 32°（总扫角 244°，底部留出宽敞 116° 开口）
+        float startAngle = 148f;
+        float totalSweep = 244f;
+
+        strokePaint.setStrokeWidth(strokeW);
+        strokePaint.setColor(adjustAlpha(tintColor, 0.25f));
+        canvas.drawArc(arcRect, startAngle, totalSweep, false, strokePaint);
+
+        float clampedPct = Math.max(0f, Math.min(1f, batteryLevel / 100f));
+        float sweep = totalSweep * clampedPct * (isCharging ? chargeAnimFraction : 1f);
+        if (sweep > 0f) {
+            strokePaint.setColor(resolveActiveBatteryBarColor());
+            canvas.drawArc(arcRect, startAngle, sweep, false, strokePaint);
+        }
+
+        int vpnAccentColor = (vpnOnWifi || vpnCellularSlot >= 0) ? resolveVpnAccentColor() : tintColor;
+
+        // 中央网络图标：尺寸适中并略微上移，与底部信号点阵拉开清晰间距
+        float iconSize = radius * 0.78f;
+        float iconCy = cy - radius * 0.16f;
+        if (wifiConnected) {
+            drawWifiIcon(canvas, cx, iconCy, iconSize, true, wifiLevel, vpnAccentColor, strokeW);
+        } else if (cellularDataActive) {
+            boolean vpnOnData = (vpnCellularSlot >= 0 && !vpnOnWifi);
+            int cellCol = vpnOnData ? vpnAccentColor : tintColor;
+            if (GestureConfig.CELL_DISPLAY_GEN.equals(cellDisplayMode)) {
+                drawCellularGenText(canvas, cx, iconCy, radius * 0.72f, resolveActiveCellularGen(), cellCol);
+            } else {
+                drawCellularDataIcon(canvas, cx, iconCy, iconSize * 0.88f, cellCol, strokeW);
+            }
+        } else {
+            drawWifiIcon(canvas, cx, iconCy, iconSize, false, 0, vpnAccentColor, strokeW);
+        }
+
+        // 底部开口信号点阵：更大更清晰，单卡单行、双卡双行（上 SIM1 下 SIM2）、无卡单行 4 暗点
+        boolean hasSim1 = (sim1Level >= 0);
+        boolean hasSim2 = (sim2Level >= 0);
+        boolean dualSim = hasSim1 && hasSim2;
+
+        float dotRadius = Math.max(1.2f, minDim * 0.040f);
+        float maxSpanW = radius * 1.34f;
+
+        if (dualSim) {
+            float topRowY = cy + radius * 0.46f;
+            float botRowY = Math.min(h - dotRadius * 1.3f, topRowY + dotRadius * 3.0f);
+            drawCenteredRingDots(canvas, cx, topRowY, maxSpanW, sim1Level, sim1Is5G ? 5 : 4,
+                    vpnCellularSlot == 0 && !vpnOnWifi, vpnAccentColor, dotRadius);
+            drawCenteredRingDots(canvas, cx, botRowY, maxSpanW, sim2Level, sim2Is5G ? 5 : 4,
+                    vpnCellularSlot == 1 && !vpnOnWifi, vpnAccentColor, dotRadius);
+        } else {
+            float singleRowY = Math.min(h - dotRadius * 1.3f, cy + radius * 0.62f);
+            int lvl = hasSim1 ? sim1Level : (hasSim2 ? sim2Level : 0);
+            int cnt = hasSim1 ? (sim1Is5G ? 5 : 4) : (hasSim2 ? (sim2Is5G ? 5 : 4) : 4);
+            boolean vpn = (hasSim1 && vpnCellularSlot == 0 && !vpnOnWifi)
+                    || (hasSim2 && vpnCellularSlot == 1 && !vpnOnWifi);
+            drawCenteredRingDots(canvas, cx, singleRowY, maxSpanW, lvl, cnt, vpn, vpnAccentColor, dotRadius);
+        }
+    }
+
+    private void drawCenteredRingDots(Canvas canvas, float cx, float rowY, float maxSpanW,
+                                      int level, int dotCount, boolean vpnActive, int vpnAccentColor, float dotRadius) {
+        float spacing = (dotCount > 1) ? Math.min(dotRadius * 4.2f, maxSpanW / (dotCount - 1)) : 0f;
+        float totalSpan = (dotCount - 1) * spacing;
+        float startX = cx - totalSpan / 2f;
+        int litColor = vpnActive ? vpnAccentColor : tintColor;
+        int litCount = (dotCount == 5)
+                ? Math.round(Math.max(0, Math.min(4, level)) * 5f / 4f)
+                : Math.max(0, Math.min(4, level));
+
+        for (int i = 0; i < dotCount; i++) {
+            fillPaint.setColor(i < litCount ? litColor : adjustAlpha(tintColor, 0.25f));
+            canvas.drawCircle(startX + i * spacing, rowY, dotRadius, fillPaint);
+        }
+    }
+
+    /**
+     * 经典三合一胶囊样式。
+     */
+    private void drawCapsuleStyle(Canvas canvas, float w, float h) {
         float strokeW = h * 0.085f;
         float pad = strokeW * 0.78f;
         float left = pad;
@@ -237,9 +455,12 @@ public class CircularStatusView extends View {
         float right = w - pad;
         float bottom = h - pad;
         float radius = (bottom - top) / 2f;
+        float cx = (left + right) / 2f;
         float cy = (top + bottom) / 2f;
 
-        float netIconCx = left + radius * 1.15f;
+        if (capsuleFillEnabled) {
+            drawInteriorFill(canvas, new RectF(left, top, right, bottom), radius, false);
+        }
 
         float dotRadius = Math.max(1.5f, strokeW * 0.70f);
         float dotSpacing = w * 0.092f;
@@ -247,16 +468,11 @@ public class CircularStatusView extends View {
         float straightLeft = left + radius;
         float straightRight = right - radius;
 
-        // 单/双卡与无卡行分配：
-        // - 双卡均启用：上方 SIM1，下方 SIM2
-        // - 仅单卡启用（无论 SIM1 还是 SIM2）：上方闭合，仅下方显示该卡
-        // - 无卡：上方闭合，下方显示 4 颗暗点
         boolean hasSim1 = (sim1Level >= 0);
         boolean hasSim2 = (sim2Level >= 0);
         boolean dualSim = hasSim1 && hasSim2;
 
         boolean hasTopDots = dualSim;
-        boolean hasBottomDots = true; // 单卡、双卡、无卡均保留底边点阵
 
         int topLevel = sim1Level;
         int topDotCount = sim1Is5G ? 5 : 4;
@@ -273,19 +489,16 @@ public class CircularStatusView extends View {
             botRoam = sim2Roam;
             botVpn = (vpnCellularSlot == 1 && !vpnOnWifi);
         } else if (hasSim1) {
-            // 仅启用 SIM1 -> 统一放在底边
             botLevel = sim1Level;
             botDotCount = sim1Is5G ? 5 : 4;
             botRoam = sim1Roam;
             botVpn = (vpnCellularSlot == 0 && !vpnOnWifi);
         } else if (hasSim2) {
-            // 仅启用 SIM2 -> 统一放在底边
             botLevel = sim2Level;
             botDotCount = sim2Is5G ? 5 : 4;
             botRoam = sim2Roam;
             botVpn = (vpnCellularSlot == 1 && !vpnOnWifi);
         } else {
-            // 无卡 -> 底边 4 颗暗点
             botLevel = 0;
             botDotCount = 4;
             botRoam = false;
@@ -320,12 +533,8 @@ public class CircularStatusView extends View {
         }
         ccwPath.arcTo(new RectF(right - 2f * radius, top, right, bottom), -90f, 180f, false);
 
-        if (hasBottomDots) {
-            if (right - radius > botGapRight) {
-                ccwPath.lineTo(botGapRight, bottom);
-            }
-        } else {
-            ccwPath.lineTo(botGapLeft, bottom);
+        if (right - radius > botGapRight) {
+            ccwPath.lineTo(botGapRight, bottom);
         }
 
         strokePaint.setStrokeWidth(strokeW);
@@ -342,13 +551,7 @@ public class CircularStatusView extends View {
 
         float clampedPct = Math.max(0f, Math.min(1f, batteryLevel / 100f));
         float targetLen = totalLen * clampedPct;
-        // 电量条颜色优先级：充电莫奈浅色 > 低于自定义阈值莫奈红 > 省电模式莫奈黄 > 默认前景色
-        boolean isLowBattRed = (lowBattThreshold > 0 && batteryLevel <= lowBattThreshold);
-        int activeBarColor = isCharging
-                ? resolveMonetColor()
-                : (isLowBattRed
-                        ? resolveMonetErrorRed()
-                        : (isPowerSaveMode ? resolveMonetPowerSaveYellow() : tintColor));
+        int activeBarColor = resolveActiveBatteryBarColor();
         float drawLen = isCharging ? (targetLen * chargeAnimFraction) : targetLen;
 
         if (drawLen > 0f) {
@@ -370,7 +573,7 @@ public class CircularStatusView extends View {
             }
         }
 
-        int vpnAccentColor = (vpnOnWifi || vpnCellularSlot >= 0) ? resolveVpnMonetColor() : tintColor;
+        int vpnAccentColor = (vpnOnWifi || vpnCellularSlot >= 0) ? resolveVpnAccentColor() : tintColor;
 
         if (hasTopDots) {
             drawSignalDots(canvas, top, topGroup, topLevel, topDotCount,
@@ -379,44 +582,95 @@ public class CircularStatusView extends View {
         drawSignalDots(canvas, bottom, botGroup, botLevel, botDotCount,
                 botVpn, vpnAccentColor, botRoam, dotSpacing, dotRadius, metaTextSize);
 
-        // 左侧网络图标：
-        // - 连 Wi-Fi -> Wi-Fi 图标
-        // - 实际使用移动数据流量 -> 流量上下双箭头图标（虚拟专用网络走蜂窝时同逻辑变莫奈色）
-        // - 两者都未连接 -> 暗下去的 Wi-Fi 图标
-        if (wifiConnected) {
-            drawWifiIcon(canvas, netIconCx, cy, h * 0.48f, true, wifiLevel, vpnAccentColor, strokeW);
-        } else if (cellularDataActive) {
-            boolean vpnOnData = (vpnCellularSlot >= 0 && !vpnOnWifi);
-            drawCellularDataIcon(canvas, netIconCx, cy, h * 0.44f,
-                    vpnOnData ? vpnAccentColor : tintColor, strokeW);
-        } else {
-            drawWifiIcon(canvas, netIconCx, cy, h * 0.48f, false, 0, vpnAccentColor, strokeW);
-        }
-
-        // 电量数字：仅跟随状态栏黑白反色（tintColor），右缘精确对称锚定
         String batText = String.valueOf(batteryLevel);
         textPaint.setTextAlign(Paint.Align.LEFT);
-        textPaint.setColor(tintColor);
         textPaint.setTextSize(batteryLevel >= 100 ? h * 0.43f : h * 0.49f);
-
         Rect inkR = new Rect();
         try { textPaint.getTextBounds(batText, 0, batText.length(), inkR); }
         catch (Throwable ignored) { inkR.set(0, 0, 0, 0); }
         float batW = textPaint.measureText(batText);
-        float rightMargin = (batteryLevel >= 100) ? (radius * 0.48f) : (radius * 0.58f);
-        float targetRightEdge = right - rightMargin;
-        float batX = (inkR.width() > 0)
-                ? (targetRightEdge - inkR.right)
-                : (targetRightEdge - batW);
+        float batHalfW = (inkR.width() > 0 ? inkR.width() : batW) * 0.5f;
 
-        if (!geoLogged) {
-            geoLogged = true;
-            HookBridge.log("CapsuleBar GEO w=" + (int) w + " h=" + (int) h
-                    + " netCx=" + (int) netIconCx + " batX=" + (int) batX);
+        boolean useGenText = !wifiConnected && cellularDataActive
+                && GestureConfig.CELL_DISPLAY_GEN.equals(cellDisplayMode);
+        String genText = useGenText ? resolveActiveCellularGen() : null;
+        float iconHalfW;
+        if (useGenText) {
+            textPaint.setTextSize(h * 0.46f);
+            iconHalfW = textPaint.measureText(genText) * 0.5f;
+        } else {
+            iconHalfW = h * 0.24f;
         }
+
+        // 左右两侧元素相对胶囊水平中心 cx 严格等距（halfDist），支持用户自定义间距微调
+        float baseHalfDist = (right - left) * 0.235f;
+        float deltaHalf = dp2px(innerGapDp * (scalePercent / 100f)) * 0.5f;
+        float maxElemHalf = Math.max(iconHalfW, batHalfW);
+        float minHalfDist = maxElemHalf + dp2px(0.6f);
+        float maxHalfDist = Math.max(minHalfDist, (right - left) * 0.5f - maxElemHalf - strokeW * 1.15f);
+        float halfDist = Math.max(minHalfDist, Math.min(maxHalfDist, baseHalfDist + deltaHalf));
+
+        float netIconCx = cx - halfDist;
+        float batCenterX = cx + halfDist;
+
+        if (wifiConnected) {
+            drawWifiIcon(canvas, netIconCx, cy, h * 0.48f, true, wifiLevel, vpnAccentColor, strokeW);
+        } else if (cellularDataActive) {
+            boolean vpnOnData = (vpnCellularSlot >= 0 && !vpnOnWifi);
+            int cellCol = vpnOnData ? vpnAccentColor : tintColor;
+            if (useGenText) {
+                drawCellularGenText(canvas, netIconCx, cy, h * 0.46f, genText, cellCol);
+            } else {
+                drawCellularDataIcon(canvas, netIconCx, cy, h * 0.44f, cellCol, strokeW);
+            }
+        } else {
+            drawWifiIcon(canvas, netIconCx, cy, h * 0.48f, false, 0, vpnAccentColor, strokeW);
+        }
+
+        textPaint.setTextAlign(Paint.Align.LEFT);
+        textPaint.setColor(tintColor);
+        textPaint.setTextSize(batteryLevel >= 100 ? h * 0.43f : h * 0.49f);
+        float batX = (inkR.width() > 0)
+                ? (batCenterX - (inkR.left + inkR.right) * 0.5f)
+                : (batCenterX - batW * 0.5f);
+
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         float textBaseline = cy - (fm.ascent + fm.descent) / 2f;
         canvas.drawText(batText, batX, textBaseline, textPaint);
+    }
+
+    private String resolveActiveCellularGen() {
+        String g = null;
+        if (dataSlot == 0) {
+            g = (sim1NetGen != null && !sim1NetGen.isEmpty()) ? sim1NetGen : (sim1Is5G ? "5G" : "4G");
+        } else if (dataSlot == 1) {
+            g = (sim2NetGen != null && !sim2NetGen.isEmpty()) ? sim2NetGen : (sim2Is5G ? "5G" : "4G");
+        } else if (sim1Level >= 0) {
+            g = (sim1NetGen != null && !sim1NetGen.isEmpty()) ? sim1NetGen : (sim1Is5G ? "5G" : "4G");
+        } else if (sim2Level >= 0) {
+            g = (sim2NetGen != null && !sim2NetGen.isEmpty()) ? sim2NetGen : (sim2Is5G ? "5G" : "4G");
+        }
+        return (g != null && !g.isEmpty()) ? g : "4G";
+    }
+
+    private void drawCellularGenText(Canvas canvas, float cx, float cy, float textSize, String genText, int color) {
+        if (genText == null || genText.isEmpty()) genText = "4G";
+        textPaint.setTextAlign(Paint.Align.LEFT);
+        textPaint.setColor(color);
+        textPaint.setTextSize(textSize);
+        textPaint.setStyle(Paint.Style.FILL_AND_STROKE);
+        textPaint.setStrokeWidth(Math.max(0.8f, textSize * 0.045f));
+        textPaint.setStrokeJoin(Paint.Join.ROUND);
+        Rect r = new Rect();
+        try { textPaint.getTextBounds(genText, 0, genText.length(), r); }
+        catch (Throwable ignored) { r.set(0, 0, 0, 0); }
+        float tw = textPaint.measureText(genText);
+        float x = (r.width() > 0) ? (cx - (r.left + r.right) * 0.5f) : (cx - tw * 0.5f);
+        Paint.FontMetrics fm = textPaint.getFontMetrics();
+        float baseline = cy - (fm.ascent + fm.descent) * 0.5f;
+        canvas.drawText(genText, x, baseline, textPaint);
+        textPaint.setStyle(Paint.Style.FILL);
+        textPaint.setStrokeWidth(0f);
     }
 
     private void drawWifiIcon(Canvas canvas, float cx, float cy, float size,
@@ -429,7 +683,7 @@ public class CircularStatusView extends View {
         fillPaint.setColor((connected && level >= 1) ? activeCol : dimCol);
         canvas.drawCircle(cx, dotY, size * 0.145f, fillPaint);
 
-        strokePaint.setStrokeWidth(Math.max(2.0f, size * 0.165f));
+        strokePaint.setStrokeWidth(Math.max(1.8f, size * 0.165f));
         float[] radii = new float[]{size * 0.43f, size * 0.74f};
         int[] reqLevel = new int[]{2, 4};
         for (int i = 0; i < radii.length; i++) {
@@ -441,9 +695,6 @@ public class CircularStatusView extends View {
         strokePaint.setStrokeWidth(restoreStrokeW);
     }
 
-    /**
-     * 移动数据流量图标：简洁清晰的上行/下行双箭头（↑ ↓），居中于左侧图标位。
-     */
     private void drawCellularDataIcon(Canvas canvas, float cx, float cy, float size,
                                       int color, float restoreStrokeW) {
         float sw = Math.max(1.8f, size * 0.165f);
@@ -455,13 +706,11 @@ public class CircularStatusView extends View {
         float botY = cy + size * 0.38f;
         float head = size * 0.22f;
 
-        // 左箭头：向上（↑）
         float lx = cx - dx;
         canvas.drawLine(lx, botY, lx, topY, strokePaint);
         canvas.drawLine(lx - head, topY + head, lx, topY, strokePaint);
         canvas.drawLine(lx + head, topY + head, lx, topY, strokePaint);
 
-        // 右箭头：向下（↓）
         float rx = cx + dx;
         canvas.drawLine(rx, topY, rx, botY, strokePaint);
         canvas.drawLine(rx - head, botY - head, rx, botY, strokePaint);
@@ -524,9 +773,39 @@ public class CircularStatusView extends View {
         }
     }
 
+    /**
+     * 修复部分机型在胶囊处无法下拉状态栏：
+     * - 无手势时直接穿透；
+     * - 有手势时，一旦检测到纵向或超过阈值的滑动，立即取消点击/长按并返回 false 交还状态栏下拉。
+     */
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
         if (!hasGestureActive) return false;
+        int act = ev.getActionMasked();
+        if (act == MotionEvent.ACTION_DOWN) {
+            downRawX = ev.getRawX();
+            downRawY = ev.getRawY();
+            passedToShade = false;
+            ViewParent p = getParent();
+            if (p != null) p.requestDisallowInterceptTouchEvent(false);
+        } else if (act == MotionEvent.ACTION_MOVE && !passedToShade) {
+            float dx = Math.abs(ev.getRawX() - downRawX);
+            float dy = Math.abs(ev.getRawY() - downRawY);
+            if (dy > touchSlop * 0.5f || dx > touchSlop) {
+                passedToShade = true;
+                cancelLongPress();
+                setPressed(false);
+                MotionEvent cancel = MotionEvent.obtain(ev);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+                ViewParent p = getParent();
+                if (p != null) p.requestDisallowInterceptTouchEvent(false);
+                return false;
+            }
+        } else if (passedToShade) {
+            return false;
+        }
         return super.dispatchTouchEvent(ev);
     }
 
@@ -544,14 +823,31 @@ public class CircularStatusView extends View {
 
     @Override
     public boolean performClick() {
+        if (passedToShade) return false;
         triggerHaptic(false);
         return super.performClick();
     }
 
     @Override
     public boolean performLongClick() {
+        if (passedToShade) return false;
         triggerHaptic(true);
         return super.performLongClick();
+    }
+
+    private void drawInteriorFill(Canvas canvas, RectF rect, float radius, boolean isCircle) {
+        int baseAlpha = Math.max(0, Math.min(255, Math.round(255f * (capsuleFillAlpha / 100f))));
+        if (baseAlpha <= 0) return;
+        fillPaint.setColor(Color.argb(
+                baseAlpha,
+                Color.red(capsuleFillColor),
+                Color.green(capsuleFillColor),
+                Color.blue(capsuleFillColor)));
+        if (isCircle) {
+            canvas.drawCircle(rect.centerX(), rect.centerY(), radius, fillPaint);
+        } else {
+            canvas.drawRoundRect(rect, radius, radius, fillPaint);
+        }
     }
 
     private int adjustAlpha(int color, float factor) {

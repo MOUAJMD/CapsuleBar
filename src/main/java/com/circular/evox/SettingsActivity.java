@@ -38,13 +38,39 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * CapsuleBar 图形化设置界面（Modern Xposed API 100+，隐藏桌面图标，仅从 LSPosed 进入）。
+ * CapsuleBar 图形化设置界面（v5.0 · API 101，隐藏桌面图标，仅从 LSPosed 进入）。
  */
 public class SettingsActivity extends Activity {
 
     private static final String COOLAPK_HANDLE = "@C_AJMD_W";
     private static final String GITHUB_URL_1 = "https://github.com/MOUAJMD";
     private static final String GITHUB_URL_2 = "https://github.com/uuuddddl";
+
+    private static final int[] PRESET_COLORS = new int[]{
+            Color.parseColor("#60A5FA"),
+            Color.parseColor("#4285F4"),
+            Color.parseColor("#34D399"),
+            Color.parseColor("#A78BFA"),
+            Color.parseColor("#F472B6"),
+            Color.parseColor("#FF897D"),
+            Color.parseColor("#EF4444"),
+            Color.parseColor("#FDD663"),
+            Color.parseColor("#F59E0B"),
+            Color.parseColor("#FFFFFF")
+    };
+
+    private static final int[] PRESET_FILL_COLORS = new int[]{
+            Color.parseColor("#55000000"),
+            Color.parseColor("#88000000"),
+            Color.parseColor("#CC000000"),
+            Color.parseColor("#40FFFFFF"),
+            Color.parseColor("#80FFFFFF"),
+            Color.parseColor("#5560A5FA"),
+            Color.parseColor("#5534D399"),
+            Color.parseColor("#55A78BFA"),
+            Color.parseColor("#55F59E0B"),
+            Color.parseColor("#55EF4444")
+    };
 
     private SharedPreferences prefs;
     private final GestureConfig config = new GestureConfig();
@@ -53,7 +79,36 @@ public class SettingsActivity extends Activity {
     private final List<String> liveTileLabels = new ArrayList<>();
     private boolean tilesLoaded = false;
 
+    // UI 引用
     private TextView statusBanner;
+    private Button styleCapsuleBtn;
+    private Button styleRingBtn;
+    private TextView scaleValue;
+    private SeekBar scaleSeekBar;
+    private TextView offsetXValue;
+    private SeekBar offsetXSeekBar;
+    private TextView offsetYValue;
+    private SeekBar offsetYSeekBar;
+    private TextView innerGapValue;
+    private SeekBar innerGapSeekBar;
+    private Button cellModeIconBtn;
+    private Button cellModeGenBtn;
+
+    private Switch lockscreenSwitch;
+    private Switch qsHeaderSwitch;
+
+    private TextView colorModeValue;
+    private LinearLayout customColorBox;
+    private View chargeSwatch;
+    private View lowBattSwatch;
+    private View powerSaveSwatch;
+    private View vpnSwatch;
+    private Switch capsuleFillSwitch;
+    private LinearLayout capsuleFillColorBox;
+    private View capsuleFillSwatch;
+    private TextView fillAlphaValue;
+    private SeekBar fillAlphaSeekBar;
+
     private TextView tapActionValue;
     private LinearLayout tapTileContainer;
     private TextView tapTileValue;
@@ -165,6 +220,11 @@ public class SettingsActivity extends Activity {
         return fallback;
     }
 
+    private int getStatusBarHeightPx() {
+        int resId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        return resId > 0 ? getResources().getDimensionPixelSize(resId) : dp(28);
+    }
+
     private void loadConfig() {
         config.tapAction = prefs.getString(GestureConfig.KEY_TAP_ACTION, GestureConfig.DEFAULT_TAP_ACTION);
         config.tapTileSpec = prefs.getString(GestureConfig.KEY_TAP_TILE_SPEC, "");
@@ -176,6 +236,23 @@ public class SettingsActivity extends Activity {
         config.toastEnabled = prefs.getBoolean(GestureConfig.KEY_TOAST_ENABLED, true);
         config.lowBattThreshold = GestureConfig.clampThreshold(
                 prefs.getInt(GestureConfig.KEY_LOW_BATT_THRESHOLD, GestureConfig.DEFAULT_LOW_BATT_THRESHOLD));
+
+        config.style = prefs.getString(GestureConfig.KEY_STYLE, GestureConfig.STYLE_CAPSULE);
+        config.offsetXdp = GestureConfig.clampOffsetX(prefs.getInt(GestureConfig.KEY_OFFSET_X, 0));
+        config.offsetYdp = GestureConfig.clampOffsetY(prefs.getInt(GestureConfig.KEY_OFFSET_Y, 0));
+        config.scalePercent = GestureConfig.clampScale(prefs.getInt(GestureConfig.KEY_SCALE_PCT, 100));
+        config.showOnLockscreen = prefs.getBoolean(GestureConfig.KEY_SHOW_LOCKSCREEN, false);
+        config.showOnQsHeader = prefs.getBoolean(GestureConfig.KEY_SHOW_QS_HEADER, false);
+        config.colorMode = prefs.getString(GestureConfig.KEY_COLOR_MODE, GestureConfig.COLOR_MODE_MONET);
+        config.customChargeColor = prefs.getInt(GestureConfig.KEY_CUSTOM_CHARGE_COLOR, GestureConfig.DEFAULT_CUSTOM_CHARGE_COLOR);
+        config.customLowBattColor = prefs.getInt(GestureConfig.KEY_CUSTOM_LOW_BATT_COLOR, GestureConfig.DEFAULT_CUSTOM_LOW_BATT_COLOR);
+        config.customPowerSaveColor = prefs.getInt(GestureConfig.KEY_CUSTOM_POWER_SAVE_COLOR, GestureConfig.DEFAULT_CUSTOM_POWER_SAVE_COLOR);
+        config.customVpnColor = prefs.getInt(GestureConfig.KEY_CUSTOM_VPN_COLOR, GestureConfig.DEFAULT_CUSTOM_VPN_COLOR);
+        config.innerGapDp = GestureConfig.clampInnerGap(prefs.getInt(GestureConfig.KEY_INNER_GAP_DP, 0));
+        config.cellDisplayMode = prefs.getString(GestureConfig.KEY_CELL_DISPLAY_MODE, GestureConfig.CELL_DISPLAY_ICON);
+        config.capsuleFillEnabled = prefs.getBoolean(GestureConfig.KEY_CAPSULE_FILL_ENABLED, false);
+        config.capsuleFillColor = prefs.getInt(GestureConfig.KEY_CAPSULE_FILL_COLOR, GestureConfig.DEFAULT_CAPSULE_FILL_COLOR);
+        config.capsuleFillAlpha = GestureConfig.clampFillAlpha(prefs.getInt(GestureConfig.KEY_CAPSULE_FILL_ALPHA, GestureConfig.DEFAULT_CAPSULE_FILL_ALPHA));
     }
 
     private void saveAndBroadcast() {
@@ -189,6 +266,22 @@ public class SettingsActivity extends Activity {
                 .putBoolean(GestureConfig.KEY_HAPTIC_ENABLED, config.hapticEnabled)
                 .putBoolean(GestureConfig.KEY_TOAST_ENABLED, config.toastEnabled)
                 .putInt(GestureConfig.KEY_LOW_BATT_THRESHOLD, config.lowBattThreshold)
+                .putString(GestureConfig.KEY_STYLE, config.style)
+                .putInt(GestureConfig.KEY_OFFSET_X, config.offsetXdp)
+                .putInt(GestureConfig.KEY_OFFSET_Y, config.offsetYdp)
+                .putInt(GestureConfig.KEY_SCALE_PCT, config.scalePercent)
+                .putBoolean(GestureConfig.KEY_SHOW_LOCKSCREEN, config.showOnLockscreen)
+                .putBoolean(GestureConfig.KEY_SHOW_QS_HEADER, config.showOnQsHeader)
+                .putString(GestureConfig.KEY_COLOR_MODE, config.colorMode)
+                .putInt(GestureConfig.KEY_CUSTOM_CHARGE_COLOR, config.customChargeColor)
+                .putInt(GestureConfig.KEY_CUSTOM_LOW_BATT_COLOR, config.customLowBattColor)
+                .putInt(GestureConfig.KEY_CUSTOM_POWER_SAVE_COLOR, config.customPowerSaveColor)
+                .putInt(GestureConfig.KEY_CUSTOM_VPN_COLOR, config.customVpnColor)
+                .putInt(GestureConfig.KEY_INNER_GAP_DP, config.innerGapDp)
+                .putString(GestureConfig.KEY_CELL_DISPLAY_MODE, config.cellDisplayMode)
+                .putBoolean(GestureConfig.KEY_CAPSULE_FILL_ENABLED, config.capsuleFillEnabled)
+                .putInt(GestureConfig.KEY_CAPSULE_FILL_COLOR, config.capsuleFillColor)
+                .putInt(GestureConfig.KEY_CAPSULE_FILL_ALPHA, config.capsuleFillAlpha)
                 .apply();
 
         Intent intent = new Intent(GestureConfig.ACTION_CONFIG_CHANGED);
@@ -198,6 +291,36 @@ public class SettingsActivity extends Activity {
             sendBroadcast(intent);
         } catch (Throwable ignored) {}
         refreshUi();
+    }
+
+    /**
+     * 右上角「重启 SystemUI」：尝试通过 su 重启系统界面，无 Root 权限时弹窗提醒。
+     */
+    private void restartSystemUiWithRootCheck() {
+        new Thread(() -> {
+            boolean ok = false;
+            try {
+                Process p = Runtime.getRuntime().exec(new String[]{
+                        "su", "-c", "pid=$(pidof com.android.systemui); if [ -n \"$pid\" ]; then kill $pid; else killall com.android.systemui; fi"
+                });
+                int code = p.waitFor();
+                ok = (code == 0);
+            } catch (Throwable ignored) {
+                ok = false;
+            }
+            final boolean success = ok;
+            runOnUiThread(() -> {
+                if (success) {
+                    Toast.makeText(this, "正在重启 SystemUI...", Toast.LENGTH_SHORT).show();
+                } else {
+                    new AlertDialog.Builder(this)
+                            .setTitle("未获取超级用户权限")
+                            .setMessage("重启 SystemUI 需要超级用户（Root）权限。\n\n请在 Magisk / KernelSU / APatch 等 Root 管理器中为 CapsuleBar 授予超级用户权限，或手动重启系统界面 / 重启手机。")
+                            .setPositiveButton("知道了", null)
+                            .show();
+                }
+            });
+        }).start();
     }
 
     @SuppressLint("UnspecifiedRegisterReceiverFlag")
@@ -226,28 +349,46 @@ public class SettingsActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(18);
-        root.setPadding(pad, dp(22), pad, dp(32));
+        // 标题下移，留出充足顶部安全间距
+        int topPad = Math.max(dp(44), getStatusBarHeightPx() + dp(18));
+        root.setPadding(pad, topPad, pad, dp(36));
         scroll.addView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // 标题栏
+        // 顶部标题栏（左侧 CapsuleBar + 右上角重启 SystemUI 按钮）
+        LinearLayout headerRow = new LinearLayout(this);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+
         TextView title = new TextView(this);
         title.setText("CapsuleBar");
         title.setTextColor(colorTextPrimary);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        root.addView(title);
+        titleCol.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("状态栏聚合胶囊设置 · v3.0 (API 101)");
+        subtitle.setText("状态栏聚合胶囊 · v5.0 (API 101)");
         subtitle.setTextColor(colorTextSecondary);
-        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         LinearLayout.LayoutParams subLp = matchWrap();
-        subLp.topMargin = dp(4);
-        subLp.bottomMargin = dp(16);
-        root.addView(subtitle, subLp);
+        subLp.topMargin = dp(3);
+        titleCol.addView(subtitle, subLp);
 
-        // 状态与磁贴同步卡片
+        headerRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button restartBtn = createPillButton("重启 SystemUI");
+        restartBtn.setOnClickListener(v -> restartSystemUiWithRootCheck());
+        headerRow.addView(restartBtn);
+
+        LinearLayout.LayoutParams headerLp = matchWrap();
+        headerLp.bottomMargin = dp(16);
+        root.addView(headerRow, headerLp);
+
+        // 状态与未生效提示卡片
         LinearLayout statusCard = createCard();
         LinearLayout statusRow = new LinearLayout(this);
         statusRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -255,7 +396,7 @@ public class SettingsActivity extends Activity {
 
         statusBanner = new TextView(this);
         statusBanner.setTextColor(colorTextPrimary);
-        statusBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        statusBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         statusRow.addView(statusBanner, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         Button refreshBtn = createPillButton("刷新磁贴");
@@ -266,6 +407,183 @@ public class SettingsActivity extends Activity {
         statusRow.addView(refreshBtn);
         statusCard.addView(statusRow);
         root.addView(statusCard, cardLp());
+
+        // 外观、样式与位置缩放分组
+        root.addView(createSectionHeader("样式与位置缩放"), sectionLp());
+        LinearLayout visualCard = createCard();
+
+        TextView stTitle = new TextView(this);
+        stTitle.setText("图标显示样式");
+        stTitle.setTextColor(colorTextPrimary);
+        stTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+        stTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        visualCard.addView(stTitle);
+
+        LinearLayout styleBtnRow = new LinearLayout(this);
+        styleBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams sbrLp = matchWrap();
+        sbrLp.topMargin = dp(8);
+        sbrLp.bottomMargin = dp(4);
+
+        styleCapsuleBtn = createPillButton("经典胶囊");
+        styleCapsuleBtn.setOnClickListener(v -> {
+            config.style = GestureConfig.STYLE_CAPSULE;
+            saveAndBroadcast();
+        });
+        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        scLp.rightMargin = dp(8);
+        styleBtnRow.addView(styleCapsuleBtn, scLp);
+
+        styleRingBtn = createPillButton("开放圆环");
+        styleRingBtn.setOnClickListener(v -> {
+            config.style = GestureConfig.STYLE_RING;
+            saveAndBroadcast();
+        });
+        styleBtnRow.addView(styleRingBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        visualCard.addView(styleBtnRow, sbrLp);
+        visualCard.addView(createDivider());
+
+        // 大小缩放 60% ~ 150%
+        scaleValue = addSliderRow(visualCard, "图标大小缩放", 90, progress -> {
+            config.scalePercent = 60 + progress;
+            scaleValue.setText(config.scalePercent + "%");
+        }, this::saveAndBroadcast);
+        scaleSeekBar = (SeekBar) visualCard.getChildAt(visualCard.getChildCount() - 1);
+        visualCard.addView(createDivider());
+
+        // 水平位置微调 -24dp ~ +24dp
+        offsetXValue = addSliderRow(visualCard, "水平位置微调 (X)", 48, progress -> {
+            config.offsetXdp = progress - 24;
+            offsetXValue.setText(formatDpOffset(config.offsetXdp));
+        }, this::saveAndBroadcast);
+        offsetXSeekBar = (SeekBar) visualCard.getChildAt(visualCard.getChildCount() - 1);
+        visualCard.addView(createDivider());
+
+        // 垂直位置微调 -12dp ~ +12dp
+        offsetYValue = addSliderRow(visualCard, "垂直位置微调 (Y)", 24, progress -> {
+            config.offsetYdp = progress - 12;
+            offsetYValue.setText(formatDpOffset(config.offsetYdp));
+        }, this::saveAndBroadcast);
+        offsetYSeekBar = (SeekBar) visualCard.getChildAt(visualCard.getChildCount() - 1);
+        visualCard.addView(createDivider());
+
+        // 胶囊内元素对称间距 -8dp ~ +8dp
+        innerGapValue = addSliderRow(visualCard, "电量与网络图标间距（相对中心对称）", 16, progress -> {
+            config.innerGapDp = progress - 8;
+            innerGapValue.setText(formatDpOffset(config.innerGapDp));
+        }, this::saveAndBroadcast);
+        innerGapSeekBar = (SeekBar) visualCard.getChildAt(visualCard.getChildCount() - 1);
+        visualCard.addView(createDivider());
+
+        // 蜂窝数据显示方式
+        TextView cellTitle = new TextView(this);
+        cellTitle.setText("移动数据显示样式");
+        cellTitle.setTextColor(colorTextPrimary);
+        cellTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+        cellTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        visualCard.addView(cellTitle);
+
+        TextView cellDesc = new TextView(this);
+        cellDesc.setText("使用蜂窝数据时，可选择一律显示流量图标，或显示具体网络制式（4G / 5G）");
+        cellDesc.setTextColor(colorTextSecondary);
+        cellDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        LinearLayout.LayoutParams cdLp = matchWrap();
+        cdLp.topMargin = dp(2);
+        visualCard.addView(cellDesc, cdLp);
+
+        LinearLayout cellBtnRow = new LinearLayout(this);
+        cellBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams cbrLp = matchWrap();
+        cbrLp.topMargin = dp(8);
+
+        cellModeIconBtn = createPillButton("流量图标");
+        cellModeIconBtn.setOnClickListener(v -> {
+            config.cellDisplayMode = GestureConfig.CELL_DISPLAY_ICON;
+            saveAndBroadcast();
+        });
+        LinearLayout.LayoutParams cmLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        cmLp.rightMargin = dp(8);
+        cellBtnRow.addView(cellModeIconBtn, cmLp);
+
+        cellModeGenBtn = createPillButton("显示 4G / 5G");
+        cellModeGenBtn.setOnClickListener(v -> {
+            config.cellDisplayMode = GestureConfig.CELL_DISPLAY_GEN;
+            saveAndBroadcast();
+        });
+        cellBtnRow.addView(cellModeGenBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        visualCard.addView(cellBtnRow, cbrLp);
+
+        root.addView(visualCard, cardLp());
+
+        // 覆盖范围分组
+        root.addView(createSectionHeader("覆盖区域（修改后可点右上角重启 SystemUI）"), sectionLp());
+        LinearLayout scopeCard = createCard();
+        lockscreenSwitch = addSwitchRow(scopeCard, "覆盖锁屏状态栏", "在锁屏显示胶囊并隐藏锁屏原生电池/信号/Wi-Fi 图标", checked -> {
+            config.showOnLockscreen = checked;
+            saveAndBroadcast();
+            Toast.makeText(this, "若锁屏未立即生效，请点击右上角重启 SystemUI", Toast.LENGTH_SHORT).show();
+        });
+        scopeCard.addView(createDivider());
+        qsHeaderSwitch = addSwitchRow(scopeCard, "覆盖下拉状态栏", "在下拉通知栏/快捷设置顶栏显示胶囊并隐藏原生图标（支持 Android 17 与主流系统）", checked -> {
+            config.showOnQsHeader = checked;
+            saveAndBroadcast();
+            Toast.makeText(this, "若下拉顶栏未立即生效，请点击右上角重启 SystemUI", Toast.LENGTH_SHORT).show();
+        });
+
+        root.addView(scopeCard, cardLp());
+
+        // 颜色自定义分组
+        root.addView(createSectionHeader("颜色设置"), sectionLp());
+        LinearLayout colorCard = createCard();
+        colorModeValue = addGestureRow(colorCard, "强调色模式", "可选莫奈取色、自定义颜色，或彻底关闭强调色（纯单色）", this::showColorModePicker);
+
+        customColorBox = new LinearLayout(this);
+        customColorBox.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams ccbLp = matchWrap();
+        ccbLp.topMargin = dp(8);
+        customColorBox.addView(createDivider());
+        chargeSwatch = addColorRow(customColorBox, "充电进度条颜色", () -> showColorPicker("充电进度条颜色", config.customChargeColor, c -> {
+            config.customChargeColor = c; saveAndBroadcast();
+        }));
+        customColorBox.addView(createDivider());
+        lowBattSwatch = addColorRow(customColorBox, "低电量警告条颜色", () -> showColorPicker("低电量警告条颜色", config.customLowBattColor, c -> {
+            config.customLowBattColor = c; saveAndBroadcast();
+        }));
+        customColorBox.addView(createDivider());
+        powerSaveSwatch = addColorRow(customColorBox, "省电模式进度条颜色", () -> showColorPicker("省电模式进度条颜色", config.customPowerSaveColor, c -> {
+            config.customPowerSaveColor = c; saveAndBroadcast();
+        }));
+        customColorBox.addView(createDivider());
+        vpnSwatch = addColorRow(customColorBox, "隧道网络指示颜色", () -> showColorPicker("隧道网络指示颜色", config.customVpnColor, c -> {
+            config.customVpnColor = c; saveAndBroadcast();
+        }));
+        colorCard.addView(customColorBox, ccbLp);
+
+        colorCard.addView(createDivider());
+        capsuleFillSwitch = addSwitchRow(colorCard, "胶囊内背景填充", "为胶囊/圆环内部填充自定义颜色，可自由调节不透明度", checked -> {
+            config.capsuleFillEnabled = checked;
+            saveAndBroadcast();
+        });
+        capsuleFillColorBox = new LinearLayout(this);
+        capsuleFillColorBox.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams fcbLp = matchWrap();
+        fcbLp.topMargin = dp(4);
+        capsuleFillColorBox.addView(createDivider());
+
+        fillAlphaValue = addSliderRow(capsuleFillColorBox, "填充不透明度", 100, progress -> {
+            config.capsuleFillAlpha = progress;
+            fillAlphaValue.setText(progress + "%");
+        }, this::saveAndBroadcast);
+        fillAlphaSeekBar = (SeekBar) capsuleFillColorBox.getChildAt(capsuleFillColorBox.getChildCount() - 1);
+        capsuleFillColorBox.addView(createDivider());
+
+        capsuleFillSwatch = addColorRow(capsuleFillColorBox, "胶囊填充颜色", () -> showFillColorPicker("胶囊填充颜色", config.capsuleFillColor, c -> {
+            config.capsuleFillColor = c;
+            saveAndBroadcast();
+        }));
+        colorCard.addView(capsuleFillColorBox, fcbLp);
+
+        root.addView(colorCard, cardLp());
 
         // 手势设置分组
         root.addView(createSectionHeader("胶囊触摸手势"), sectionLp());
@@ -284,8 +602,8 @@ public class SettingsActivity extends Activity {
         longTileValue = (TextView) longTileContainer.getTag();
         root.addView(longCard, cardLp());
 
-        // 显示与交互分组
-        root.addView(createSectionHeader("显示与交互"), sectionLp());
+        // 交互与低电阈值分组
+        root.addView(createSectionHeader("低电阈值与交互反馈"), sectionLp());
         LinearLayout prefCard = createCard();
 
         LinearLayout lowBattHeader = new LinearLayout(this);
@@ -307,7 +625,7 @@ public class SettingsActivity extends Activity {
         prefCard.addView(lowBattHeader, matchWrap());
 
         TextView lbDesc = new TextView(this);
-        lbDesc.setText("电量低于或等于该值（未充电）时，外框电量条变为莫奈规范红；设为 0% 可关闭（点击右侧数值可精确输入）");
+        lbDesc.setText("电量低于或等于该值（未充电）时外框变为警告色；设为 0% 可关闭（点击右侧数值可精确输入）");
         lbDesc.setTextColor(colorTextSecondary);
         lbDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         LinearLayout.LayoutParams lbDescLp = matchWrap();
@@ -350,10 +668,11 @@ public class SettingsActivity extends Activity {
         root.addView(createSectionHeader("视觉行为说明"), sectionLp());
         LinearLayout infoCard = createCard();
         TextView infoText = new TextView(this);
-        infoText.setText("• 信号点阵：5G 以 5 颗点显示，4G 及其他网络以 4 颗点显示；单卡（无论 SIM1/SIM2）统一显示在底边，双卡为上方 SIM1、下方 SIM2，无卡时底边保留 4 颗暗点。\n"
-                + "• 左侧网络图标：使用 Wi-Fi 时显示 Wi-Fi 图标；实际使用移动数据流量时自动切换为流量双箭头图标；均未连接时显示变暗的 Wi-Fi 图标。\n"
-                + "• 电量条与数字：充电时外框使用系统浅莫奈取色并播放延伸动画；低于自定义阈值时外框变为莫奈规范红，开启省电模式时外框变为莫奈规范黄；电量数字仅随状态栏黑白反色。\n"
-                + "• 虚拟专用网络连接指示：在线时自动将对应通道的内部网络图标与信号点阵染为柔和的系统莫奈取色，并隐藏原生状态栏钥匙图标。");
+        infoText.setText("• 样式与点阵：支持经典胶囊与开放圆环两种样式；5G 显示 5 颗点，4G 及其他显示 4 颗点；单卡单行点，双卡双行（上 SIM1 下 SIM2），无卡保留 4 颗暗点。\n"
+                + "• 网络图标：使用 Wi-Fi 时显示 Wi-Fi 图标，使用移动数据时切换为流量双箭头，均未连接时显示暗 Wi-Fi。\n"
+                + "• 电量条与颜色：支持跟随系统莫奈取色或自定义颜色；电量数字始终随背景黑白反色。\n"
+                + "• 虚拟专用网络指示：在线时自动着色对应通道图标与信号点，并隐藏状态栏原生钥匙图标。\n"
+                + "• 若修改自定义功能后未立即生效，请点击页面右上角「重启 SystemUI」按钮。");
         infoText.setTextColor(colorTextSecondary);
         infoText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         infoText.setLineSpacing(dp(4), 1f);
@@ -384,7 +703,7 @@ public class SettingsActivity extends Activity {
         resetLp.topMargin = dp(8);
         resetBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle("恢复默认设置")
-                .setMessage("将重置为：单击开关移动数据、长按开关省电模式、低电量红条阈值 20%，并开启触感与提示。")
+                .setMessage("将重置样式、缩放、微调、颜色与手势为默认值。")
                 .setPositiveButton("确定", (d, w) -> {
                     config.tapAction = GestureConfig.DEFAULT_TAP_ACTION;
                     config.tapTileSpec = "";
@@ -395,14 +714,253 @@ public class SettingsActivity extends Activity {
                     config.lowBattThreshold = GestureConfig.DEFAULT_LOW_BATT_THRESHOLD;
                     config.hapticEnabled = true;
                     config.toastEnabled = true;
+                    config.style = GestureConfig.STYLE_CAPSULE;
+                    config.offsetXdp = 0;
+                    config.offsetYdp = 0;
+                    config.scalePercent = 100;
+                    config.showOnLockscreen = false;
+                    config.showOnQsHeader = false;
+                    config.colorMode = GestureConfig.COLOR_MODE_MONET;
+                    config.customChargeColor = GestureConfig.DEFAULT_CUSTOM_CHARGE_COLOR;
+                    config.customLowBattColor = GestureConfig.DEFAULT_CUSTOM_LOW_BATT_COLOR;
+                    config.customPowerSaveColor = GestureConfig.DEFAULT_CUSTOM_POWER_SAVE_COLOR;
+                    config.customVpnColor = GestureConfig.DEFAULT_CUSTOM_VPN_COLOR;
+                    config.innerGapDp = 0;
+                    config.cellDisplayMode = GestureConfig.CELL_DISPLAY_ICON;
+                    config.capsuleFillEnabled = false;
+                    config.capsuleFillColor = GestureConfig.DEFAULT_CAPSULE_FILL_COLOR;
+                    config.capsuleFillAlpha = GestureConfig.DEFAULT_CAPSULE_FILL_ALPHA;
                     saveAndBroadcast();
-                    Toast.makeText(this, "已恢复默认并即时生效", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "已恢复默认（如未立即生效请点右上角重启 SystemUI）", Toast.LENGTH_SHORT).show();
                 })
                 .setNegativeButton("取消", null)
                 .show());
         root.addView(resetBtn, resetLp);
 
         return scroll;
+    }
+
+    private interface IntConsumer { void accept(int val); }
+
+    private TextView addSliderRow(LinearLayout parent, String title, int max,
+                                  IntConsumer onProgress, Runnable onStop) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText(title);
+        tvTitle.setTextColor(colorTextPrimary);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        row.addView(tvTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tvVal = new TextView(this);
+        tvVal.setTextColor(colorAccent);
+        tvVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        tvVal.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        row.addView(tvVal);
+        parent.addView(row, matchWrap());
+
+        SeekBar sb = new SeekBar(this);
+        sb.setMax(max);
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (fromUser) onProgress.accept(progress);
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) { onStop.run(); }
+        });
+        LinearLayout.LayoutParams sbLp = matchWrap();
+        sbLp.topMargin = dp(4);
+        parent.addView(sb, sbLp);
+        return tvVal;
+    }
+
+    private View addColorRow(LinearLayout parent, String label, Runnable onClick) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(4), 0, dp(4));
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setOnClickListener(v -> onClick.run());
+
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(colorTextPrimary);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        View swatch = new View(this);
+        int sz = dp(24);
+        row.addView(swatch, new LinearLayout.LayoutParams(sz, sz));
+        parent.addView(row, matchWrap());
+        return swatch;
+    }
+
+    private void setSwatchColor(View swatch, int color) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setShape(GradientDrawable.OVAL);
+        gd.setColor(color);
+        gd.setStroke(dp(1), colorDivider);
+        swatch.setBackground(gd);
+    }
+
+    private void showStylePicker() {
+        String[] labels = new String[]{"经典胶囊（外框电量环 + 居中图标与电量数字）", "开放圆环（上方圆环 + 居中网络图标 + 底部单/双行信号点）"};
+        int cur = GestureConfig.STYLE_RING.equals(config.style) ? 1 : 0;
+        new AlertDialog.Builder(this)
+                .setTitle("选择显示样式")
+                .setSingleChoiceItems(labels, cur, (d, w) -> {
+                    config.style = (w == 1) ? GestureConfig.STYLE_RING : GestureConfig.STYLE_CAPSULE;
+                    saveAndBroadcast();
+                    d.dismiss();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void showColorModePicker() {
+        String[] labels = new String[]{"跟随系统莫奈取色（推荐）", "自定义颜色", "关闭强调色（纯单色）"};
+        int cur = GestureConfig.COLOR_MODE_CUSTOM.equals(config.colorMode) ? 1
+                : (GestureConfig.COLOR_MODE_OFF.equals(config.colorMode) ? 2 : 0);
+        new AlertDialog.Builder(this)
+                .setTitle("选择强调色模式")
+                .setSingleChoiceItems(labels, cur, (d, w) -> {
+                    config.colorMode = (w == 1) ? GestureConfig.COLOR_MODE_CUSTOM
+                            : (w == 2 ? GestureConfig.COLOR_MODE_OFF : GestureConfig.COLOR_MODE_MONET);
+                    saveAndBroadcast();
+                    d.dismiss();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void showColorPicker(String title, int currentColor, IntConsumer onPicked) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(dp(18), dp(12), dp(18), dp(6));
+
+        // 2 行预设色板
+        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_HORIZONTAL);
+            LinearLayout.LayoutParams rLp = matchWrap();
+            rLp.bottomMargin = dp(10);
+            for (int j = 0; j < 5; j++) {
+                final int col = PRESET_COLORS[rowIdx * 5 + j];
+                View dot = new View(this);
+                setSwatchColor(dot, col);
+                LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+                dLp.leftMargin = dp(6);
+                dLp.rightMargin = dp(6);
+                row.addView(dot, dLp);
+                dot.setTag(col);
+            }
+            wrap.addView(row, rLp);
+        }
+
+        EditText hexInput = new EditText(this);
+        hexInput.setHint("#RRGGBB，例如 #4285F4");
+        hexInput.setSingleLine(true);
+        hexInput.setText(String.format("#%06X", (0xFFFFFF & currentColor)));
+        wrap.addView(hexInput, matchWrap());
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(wrap)
+                .setPositiveButton("确定", (d, w) -> {
+                    try {
+                        String raw = hexInput.getText().toString().trim();
+                        if (!raw.startsWith("#")) raw = "#" + raw;
+                        int parsed = Color.parseColor(raw);
+                        onPicked.accept(parsed);
+                    } catch (Throwable t) {
+                        Toast.makeText(this, "颜色格式无效，请输入 #RRGGBB", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .create();
+
+        // 给预设圆点绑点击事件直接选色并关闭
+        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
+            LinearLayout row = (LinearLayout) wrap.getChildAt(rowIdx);
+            for (int j = 0; j < row.getChildCount(); j++) {
+                View dot = row.getChildAt(j);
+                final int col = (Integer) dot.getTag();
+                dot.setOnClickListener(v -> {
+                    onPicked.accept(col);
+                    dialog.dismiss();
+                });
+            }
+        }
+        dialog.show();
+    }
+
+    private void showFillColorPicker(String title, int currentColor, IntConsumer onPicked) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(dp(18), dp(12), dp(18), dp(6));
+
+        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_HORIZONTAL);
+            LinearLayout.LayoutParams rLp = matchWrap();
+            rLp.bottomMargin = dp(10);
+            for (int j = 0; j < 5; j++) {
+                final int col = PRESET_FILL_COLORS[rowIdx * 5 + j];
+                View dot = new View(this);
+                setSwatchColor(dot, col);
+                LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+                dLp.leftMargin = dp(6);
+                dLp.rightMargin = dp(6);
+                row.addView(dot, dLp);
+                dot.setTag(col);
+            }
+            wrap.addView(row, rLp);
+        }
+
+        EditText hexInput = new EditText(this);
+        hexInput.setHint("#AARRGGBB 或 #RRGGBB，例如 #55000000");
+        hexInput.setSingleLine(true);
+        hexInput.setText(String.format("#%08X", currentColor));
+        wrap.addView(hexInput, matchWrap());
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(wrap)
+                .setPositiveButton("确定", (d, w) -> {
+                    try {
+                        String raw = hexInput.getText().toString().trim();
+                        if (!raw.startsWith("#")) raw = "#" + raw;
+                        int parsed = Color.parseColor(raw);
+                        onPicked.accept(parsed);
+                    } catch (Throwable t) {
+                        Toast.makeText(this, "颜色格式无效，请输入 #AARRGGBB 或 #RRGGBB", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .create();
+
+        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
+            LinearLayout row = (LinearLayout) wrap.getChildAt(rowIdx);
+            for (int j = 0; j < row.getChildCount(); j++) {
+                View dot = row.getChildAt(j);
+                final int col = (Integer) dot.getTag();
+                dot.setOnClickListener(v -> {
+                    onPicked.accept(col);
+                    dialog.dismiss();
+                });
+            }
+        }
+        dialog.show();
+    }
+
+    private String formatDpOffset(int v) {
+        return (v > 0 ? "+" : "") + v + " dp";
     }
 
     private void addAboutRow(LinearLayout parent, String label, String value, Runnable onClick) {
@@ -436,8 +994,7 @@ public class SettingsActivity extends Activity {
 
     private void openUrl(String url) {
         try {
-            Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-            startActivity(it);
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (Throwable t) {
             Toast.makeText(this, "无法打开链接：" + url, Toast.LENGTH_SHORT).show();
         }
@@ -544,9 +1101,7 @@ public class SettingsActivity extends Activity {
         return box;
     }
 
-    private interface OnSwitchChange {
-        void onChanged(boolean checked);
-    }
+    private interface OnSwitchChange { void onChanged(boolean checked); }
 
     private Switch addSwitchRow(LinearLayout parent, String title, String desc, OnSwitchChange listener) {
         LinearLayout row = new LinearLayout(this);
@@ -621,7 +1176,7 @@ public class SettingsActivity extends Activity {
             requestLiveTiles();
             new AlertDialog.Builder(this)
                     .setTitle("暂未拉取到快捷磁贴")
-                    .setMessage("请确认模块已在 LSPosed 中勾选「系统界面」并重启过系统界面，且已下拉过一次控制中心。\n\n你也可以先手动输入磁贴 Spec 或类名。")
+                    .setMessage("请确认模块已在 LSPosed 中勾选「系统界面」，点击右上角「重启 SystemUI」并下拉一次控制中心。\n\n你也可以先手动输入磁贴 Spec 或类名。")
                     .setPositiveButton("手动输入", (d, w) -> showManualTileDialog(isTap))
                     .setNeutralButton("重试拉取", (d, w) -> requestLiveTiles())
                     .setNegativeButton("取消", null)
@@ -696,6 +1251,50 @@ public class SettingsActivity extends Activity {
     }
 
     private void refreshUi() {
+        boolean isRing = GestureConfig.STYLE_RING.equals(config.style);
+        styleCapsuleBtn.setText(isRing ? "经典胶囊" : "✓ 经典胶囊");
+        styleRingBtn.setText(isRing ? "✓ 开放圆环" : "开放圆环");
+        styleCapsuleBtn.setAlpha(isRing ? 0.55f : 1.0f);
+        styleRingBtn.setAlpha(isRing ? 1.0f : 0.55f);
+        scaleSeekBar.setProgress(config.scalePercent - 60);
+        scaleValue.setText(config.scalePercent + "%");
+        offsetXSeekBar.setProgress(config.offsetXdp + 24);
+        offsetXValue.setText(formatDpOffset(config.offsetXdp));
+        offsetYSeekBar.setProgress(config.offsetYdp + 12);
+        offsetYValue.setText(formatDpOffset(config.offsetYdp));
+        innerGapSeekBar.setProgress(config.innerGapDp + 8);
+        innerGapValue.setText(formatDpOffset(config.innerGapDp));
+
+        boolean useGen = GestureConfig.CELL_DISPLAY_GEN.equals(config.cellDisplayMode);
+        cellModeIconBtn.setText(useGen ? "流量图标" : "✓ 流量图标");
+        cellModeGenBtn.setText(useGen ? "✓ 显示 4G / 5G" : "显示 4G / 5G");
+        cellModeIconBtn.setAlpha(useGen ? 0.55f : 1.0f);
+        cellModeGenBtn.setAlpha(useGen ? 1.0f : 0.55f);
+
+        lockscreenSwitch.setChecked(config.showOnLockscreen);
+        qsHeaderSwitch.setChecked(config.showOnQsHeader);
+
+        boolean customCol = GestureConfig.COLOR_MODE_CUSTOM.equals(config.colorMode);
+        boolean offCol = GestureConfig.COLOR_MODE_OFF.equals(config.colorMode);
+        colorModeValue.setText(customCol ? "自定义颜色" : (offCol ? "已关闭强调色（纯单色）" : "跟随系统莫奈取色"));
+        customColorBox.setVisibility(customCol ? View.VISIBLE : View.GONE);
+        setSwatchColor(chargeSwatch, config.customChargeColor);
+        capsuleFillSwitch.setChecked(config.capsuleFillEnabled);
+        capsuleFillColorBox.setVisibility(config.capsuleFillEnabled ? View.VISIBLE : View.GONE);
+
+        fillAlphaSeekBar.setProgress(config.capsuleFillAlpha);
+        fillAlphaValue.setText(config.capsuleFillAlpha + "%");
+        int previewFill = Color.argb(
+                Math.max(40, Math.round(255f * (config.capsuleFillAlpha / 100f))),
+                Color.red(config.capsuleFillColor),
+                Color.green(config.capsuleFillColor),
+                Color.blue(config.capsuleFillColor)
+        );
+        setSwatchColor(capsuleFillSwatch, previewFill);
+        setSwatchColor(lowBattSwatch, config.customLowBattColor);
+        setSwatchColor(powerSaveSwatch, config.customPowerSaveColor);
+        setSwatchColor(vpnSwatch, config.customVpnColor);
+
         tapActionValue.setText(GestureConfig.getActionLabel(config.tapAction));
         boolean tapIsTile = GestureConfig.ACTION_QS_TILE.equals(config.tapAction);
         tapTileContainer.setVisibility(tapIsTile ? View.VISIBLE : View.GONE);
@@ -716,21 +1315,17 @@ public class SettingsActivity extends Activity {
 
     private void updateStatusBanner() {
         if (tilesLoaded && !liveTileSpecs.isEmpty()) {
-            statusBanner.setText("已连接系统界面 · 获取到 " + liveTileSpecs.size() + " 个快捷磁贴（修改即时生效）");
+            statusBanner.setText("已连接系统界面 · 获取到 " + liveTileSpecs.size() + " 个磁贴（若自定义项未生效请点右上角重启 SystemUI）");
         } else if (tilesLoaded) {
-            statusBanner.setText("已连接系统界面 · 磁贴列表为空（请先下拉一次快捷面板再刷新）");
+            statusBanner.setText("已连接系统界面 · 磁贴为空（请下拉一次控制中心，或点右上角重启 SystemUI）");
         } else {
-            statusBanner.setText("等待系统界面响应… 若已激活，修改将即时生效");
+            statusBanner.setText("等待系统界面响应… 若自定义功能未生效，请点右上角重启 SystemUI");
         }
     }
 
     private String formatTileDisplay(String label, String spec) {
-        if (TextUtils.isEmpty(spec)) {
-            return "当前磁贴：未设置（请点击下方选择或填写）";
-        }
-        if (!TextUtils.isEmpty(label) && !label.equals(spec)) {
-            return "当前磁贴：" + label + "  [" + spec + "]";
-        }
+        if (TextUtils.isEmpty(spec)) return "当前磁贴：未设置（请点击下方选择或填写）";
+        if (!TextUtils.isEmpty(label) && !label.equals(spec)) return "当前磁贴：" + label + "  [" + spec + "]";
         return "当前磁贴：" + spec;
     }
 
