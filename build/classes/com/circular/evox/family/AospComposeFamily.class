@@ -1,0 +1,577 @@
+package com/circular/evox/family;
+
+public final super class AospComposeFamily extends BaseViewFamily version 61:0
+{
+  private static final Field STRICT_COMPOSE_CLASSES:"[Ljava/lang/String;";
+  private final Field inStatusBarCompose:"Ljava/lang/ThreadLocal;":"Ljava/lang/ThreadLocal<Ljava/lang/Boolean;>;";
+  private final Field inHomeStatusIcons:"Ljava/lang/ThreadLocal;":"Ljava/lang/ThreadLocal<Ljava/lang/Boolean;>;";
+  private final Field inKeyguardStatusBarCompose:"Ljava/lang/ThreadLocal;":"Ljava/lang/ThreadLocal<Ljava/lang/Boolean;>;";
+  private final Field keyguardBatteryVms:"Ljava/util/Set;":"Ljava/util/Set<Ljava/lang/Object;>;";
+
+  public Method "<init>":"()V"
+    stack 3  locals 1
+  {
+         aload_0;  // line 13
+         invokespecial     Method BaseViewFamily."<init>":"()V";
+         aload_0;  // line 21
+         new               class java/lang/ThreadLocal;
+         dup;
+         invokespecial     Method java/lang/ThreadLocal."<init>":"()V";
+         putfield          Field inStatusBarCompose:"Ljava/lang/ThreadLocal;";
+         aload_0;  // line 22
+         new               class java/lang/ThreadLocal;
+         dup;
+         invokespecial     Method java/lang/ThreadLocal."<init>":"()V";
+         putfield          Field inHomeStatusIcons:"Ljava/lang/ThreadLocal;";
+         aload_0;  // line 23
+         new               class java/lang/ThreadLocal;
+         dup;
+         invokespecial     Method java/lang/ThreadLocal."<init>":"()V";
+         putfield          Field inKeyguardStatusBarCompose:"Ljava/lang/ThreadLocal;";
+         aload_0;  // line 24
+         new               class java/util/WeakHashMap;
+         dup;
+         invokespecial     Method java/util/WeakHashMap."<init>":"()V";
+         invokestatic      Method java/util/Collections.newSetFromMap:"(Ljava/util/Map;)Ljava/util/Set;";  // line 25
+         invokestatic      Method java/util/Collections.synchronizedSet:"(Ljava/util/Set;)Ljava/util/Set;";  // line 24
+         putfield          Field keyguardBatteryVms:"Ljava/util/Set;";
+         return;
+    LineTable:
+         line   13:        0
+         line   21:        4
+         line   22:       15
+         line   23:       26
+         line   24:       37
+         line   25:       45
+         line   24:       48
+  }
+
+  public Method getId:"()Ljava/lang/String;"
+    stack 1  locals 1
+  {
+         ldc               String "AospComposeFamily";  // line 29
+         areturn;
+    LineTable:
+         line   29:        0
+  }
+
+  public Method getDisplayName:"()Ljava/lang/String;"
+    stack 1  locals 1
+  {
+         ldc               String "Android 17+ Compose StatusBar";  // line 34
+         areturn;
+    LineTable:
+         line   34:        0
+  }
+
+  public Method getPriority:"()I"
+    stack 1  locals 1
+  {
+         bipush            40;  // line 39
+         ireturn;
+    LineTable:
+         line   39:        0
+  }
+
+  public Method matches:"(Ljava/lang/ClassLoader;)Z"
+    stack 2  locals 6
+  {
+         getstatic         Field STRICT_COMPOSE_CLASSES:"[Ljava/lang/String;";  // line 44
+         astore_2;
+         aload_2;
+         arraylength;
+         istore_3;
+         iconst_0;
+         istore            4;
+  L10:   stack_frame_type  append;
+           locals_map      class "[Ljava/lang/String;", int, int;
+         iload             4;
+         iload_3;
+         if_icmpge         L39;
+         aload_2;
+         iload             4;
+         aaload;
+         astore            5;
+         aload             5;  // line 45
+         aload_1;
+         invokestatic      Method com/circular/evox/HookBridge.findClassIfExists:"(Ljava/lang/String;Ljava/lang/ClassLoader;)Ljava/lang/Class;";
+         ifnull            L33;
+         iconst_1;
+         ireturn;
+  L33:   stack_frame_type  same;  // line 44
+         iinc              4, 1;
+         goto              L10;
+  L39:   stack_frame_type  chop3;  // line 47
+         ldc               String "com.android.systemui.statusbar.pipeline.shared.ui.composable.StatusBarRootKt";
+         aload_1;
+         invokestatic      Method com/circular/evox/HookBridge.findClassIfExists:"(Ljava/lang/String;Ljava/lang/ClassLoader;)Ljava/lang/Class;";
+         astore_2;
+         aload_2;  // line 49
+         ifnull            L63;
+         aload_2;
+         ldc               String "SystemStatusIconsContainer";
+         invokestatic      Method hasDeclaredMethod:"(Ljava/lang/Class;Ljava/lang/String;)Z";
+         ifeq              L63;
+         iconst_1;
+         goto              L64;
+  L63:   stack_frame_type  append;
+           locals_map      class java/lang/Class;
+         iconst_0;
+  L64:   stack_frame_type  stack1;
+           stack_map       int;
+         ireturn;
+    LineTable:
+         line   44:        0
+         line   45:       22
+         line   44:       33
+         line   47:       39
+         line   49:       46
+  }
+
+  public Method buildDescriptor:"()Lcom/circular/evox/family/HookDescriptor;"
+    stack 1  locals 1
+  {
+         invokestatic      Method HookDescriptor.createAospBaseline:"()Lcom/circular/evox/family/HookDescriptor;";  // line 54
+         areturn;
+    LineTable:
+         line   54:        0
+  }
+
+  protected Method hookExtraOverlay:"(Ljava/lang/ClassLoader;Lcom/circular/evox/family/HookContext;)V"
+    stack 8  locals 15
+  {
+         new               class ComposeBridge;  // line 59
+         dup;
+         aload_2;
+         invokespecial     Method ComposeBridge."<init>":"(Lcom/circular/evox/family/HookContext;)V";
+         astore_3;
+         aload_3;  // line 60
+         aload_1;
+         invokevirtual     Method ComposeBridge.init:"(Ljava/lang/ClassLoader;)Z";
+         istore            4;
+         ldc               String "com.android.systemui.statusbar.pipeline.shared.ui.composable.StatusBarRootKt";  // line 63
+         aload_1;
+         invokestatic      Method com/circular/evox/HookBridge.findClassIfExists:"(Ljava/lang/String;Ljava/lang/ClassLoader;)Ljava/lang/Class;";
+         astore            5;
+         aload             5;  // line 65
+         ifnull            L71;
+         aload_2;  // line 66
+         ldc               String "compose";
+         invokevirtual     Method HookContext.recordHit:"(Ljava/lang/String;)V";
+         ldc               String "CapsuleBar: HOOK Android17 StatusBarRootKt";  // line 67
+         invokestatic      Method com/circular/evox/HookBridge.log:"(Ljava/lang/String;)V";
+         aload             5;  // line 68
+         ldc               String "SystemStatusIconsContainer";
+         new               class AospComposeFamily$1;
+         dup;
+         aload_0;
+         invokespecial     Method AospComposeFamily$1."<init>":"(Lcom/circular/evox/family/AospComposeFamily;)V";
+         invokestatic      Method com/circular/evox/HookBridge.hookAllMethods:"(Ljava/lang/Class;Ljava/lang/String;Lcom/circular/evox/HookBridge$HookCallback;)V";
+         aload             5;  // line 80
+         ldc               String "StatusBarRoot";
+         new               class AospComposeFamily$2;
+         dup;
+         aload_0;
+         aload_2;
+         invokespecial     Method AospComposeFamily$2."<init>":"(Lcom/circular/evox/family/AospComposeFamily;Lcom/circular/evox/family/HookContext;)V";
+         invokestatic      Method com/circular/evox/HookBridge.hookAllMethods:"(Ljava/lang/Class;Ljava/lang/String;Lcom/circular/evox/HookBridge$HookCallback;)V";
+  L71:   stack_frame_type  append;  // line 96
+           locals_map      class ComposeBridge, int, class java/lang/Class;
+         ldc               String "com.android.systemui.keyguard.ui.composable.elements.StatusBarElementProviderKt";
+         aload_1;
+         invokestatic      Method com/circular/evox/HookBridge.findClassIfExists:"(Ljava/lang/String;Ljava/lang/ClassLoader;)Ljava/lang/Class;";
+         astore            6;
+         aload             6;  // line 98
+         ifnull            L110;
+         aload_2;  // line 99
+         ldc               String "compose";
+         invokevirtual     Method HookContext.recordHit:"(Ljava/lang/String;)V";
+         ldc               String "CapsuleBar: HOOK Android17 Keyguard StatusBarElementProviderKt";  // line 100
+         invokestatic      Method com/circular/evox/HookBridge.log:"(Ljava/lang/String;)V";
+         aload             6;  // line 101
+         ldc               String "SystemStatusIconsContainer";
+         new               class AospComposeFamily$3;
+         dup;
+         aload_0;
+         invokespecial     Method AospComposeFamily$3."<init>":"(Lcom/circular/evox/family/AospComposeFamily;)V";
+         invokestatic      Method com/circular/evox/HookBridge.hookAllMethods:"(Ljava/lang/Class;Ljava/lang/String;Lcom/circular/evox/HookBridge$HookCallback;)V";
+  L110:  stack_frame_type  append;  // line 115
+           locals_map      class java/lang/Class;
+         ldc               String "com.android.systemui.statusbar.pipeline.battery.ui.composable.UnifiedBatteryKt";
+         aload_1;
+         invokestatic      Method com/circular/evox/HookBridge.findClassIfExists:"(Ljava/lang/String;Ljava/lang/ClassLoader;)Ljava/lang/Class;";
+         astore            7;
+         aload             7;  // line 117
+         ifnull            L177;
+         aload_2;  // line 118
+         ldc               String "compose";
+         invokevirtual     Method HookContext.recordHit:"(Ljava/lang/String;)V";
+         iload             4;  // line 119
+         ifeq              L145;
+         aload_3;
+         invokevirtual     Method ComposeBridge.isReady:"()Z";
+         ifeq              L145;
+         iconst_1;
+         goto              L146;
+  L145:  stack_frame_type  append;
+           locals_map      class java/lang/Class;
+         iconst_0;
+  L146:  stack_frame_type  stack1;
+           stack_map       int;
+         istore            8;
+         iload             8;  // line 120
+         invokedynamic     InvokeDynamic REF_invokeStatic:Method java/lang/invoke/StringConcatFactory.makeConcatWithConstants:
+                           "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/invoke/CallSite;":
+                           makeConcatWithConstants:"(Z)Ljava/lang/String;" {
+                             String "CapsuleBar: HOOK Android17 UnifiedBatteryKt composeSlot=\u0001"
+                           };
+         invokestatic      Method com/circular/evox/HookBridge.log:"(Ljava/lang/String;)V";
+         aload             7;  // line 121
+         ldc               String "UnifiedBattery";
+         new               class AospComposeFamily$4;
+         dup;
+         aload_0;
+         aload_2;
+         iload             8;
+         aload_3;
+         invokespecial     Method AospComposeFamily$4."<init>":"(Lcom/circular/evox/family/AospComposeFamily;Lcom/circular/evox/family/HookContext;ZLcom/circular/evox/family/ComposeBridge;)V";
+         invokestatic      Method com/circular/evox/HookBridge.hookAllMethods:"(Ljava/lang/Class;Ljava/lang/String;Lcom/circular/evox/HookBridge$HookCallback;)V";
+  L177:  stack_frame_type  same;  // line 158
+         ldc               String "com.android.systemui.statusbar.systemstatusicons.ui.compose.SystemStatusIconsKt";
+         aload_1;
+         invokestatic      Method com/circular/evox/HookBridge.findClassIfExists:"(Ljava/lang/String;Ljava/lang/ClassLoader;)Ljava/lang/Class;";
+         astore            8;
+         aload             8;  // line 160
+         ifnull            L269;
+         aload             8;  // line 161
+         invokevirtual     Method java/lang/Class.getDeclaredMethods:"()[Ljava/lang/reflect/Method;";
+         astore            9;
+         aload             9;
+         arraylength;
+         istore            10;
+         iconst_0;
+         istore            11;
+  L205:  stack_frame_type  full;
+           locals_map      class AospComposeFamily, class java/lang/ClassLoader, class HookContext, class ComposeBridge, int, class java/lang/Class, class java/lang/Class, class java/lang/Class, class java/lang/Class, class "[Ljava/lang/reflect/Method;", int, int;
+           stack_map;
+         iload             11;
+         iload             10;
+         if_icmpge         L269;
+         aload             9;
+         iload             11;
+         aaload;
+         astore            12;
+         aload             12;  // line 162
+         invokevirtual     Method java/lang/reflect/Method.getName:"()Ljava/lang/String;";
+         ldc               String "SystemStatusIcons";
+         invokevirtual     Method java/lang/String.startsWith:"(Ljava/lang/String;)Z";
+         ifeq              L263;
+         aload             12;
+         invokevirtual     Method java/lang/reflect/Method.getModifiers:"()I";  // line 163
+         invokestatic      Method java/lang/reflect/Modifier.isAbstract:"(I)Z";
+         ifne              L263;
+         aload_2;  // line 164
+         ldc               String "compose";
+         invokevirtual     Method HookContext.recordHit:"(Ljava/lang/String;)V";
+         aload             12;  // line 165
+         new               class AospComposeFamily$5;
+         dup;
+         aload_0;
+         aload_2;
+         invokespecial     Method AospComposeFamily$5."<init>":"(Lcom/circular/evox/family/AospComposeFamily;Lcom/circular/evox/family/HookContext;)V";
+         invokestatic      Method com/circular/evox/HookBridge.hookExecutable:"(Ljava/lang/reflect/Executable;Lcom/circular/evox/HookBridge$HookCallback;)V";
+  L263:  stack_frame_type  same;  // line 161
+         iinc              11, 1;
+         goto              L205;
+  L269:  stack_frame_type  chop3;  // line 205
+         iconst_3;
+         anewarray         class java/lang/String;
+         dup;
+         iconst_0;
+         ldc               String "com.android.systemui.statusbar.systemstatusicons.wifi.ui.viewmodel.WifiIconViewModel";
+         aastore;
+         dup;
+         iconst_1;
+         ldc               String "com.android.systemui.statusbar.systemstatusicons.vpn.ui.viewmodel.VpnIconViewModel";
+         aastore;
+         dup;
+         iconst_2;
+         ldc               String "com.android.systemui.statusbar.systemstatusicons.mobile.ui.viewmodel.MobileSystemStatusIconsViewModel";
+         aastore;
+         astore            9;
+         aload             9;  // line 210
+         astore            10;
+         aload             10;
+         arraylength;
+         istore            11;
+         iconst_0;
+         istore            12;
+  L302:  stack_frame_type  full;
+           locals_map      class AospComposeFamily, class java/lang/ClassLoader, class HookContext, class ComposeBridge, int, class java/lang/Class, class java/lang/Class, class java/lang/Class, class java/lang/Class, class "[Ljava/lang/String;", class "[Ljava/lang/String;", int, int;
+           stack_map;
+         iload             12;
+         iload             11;
+         if_icmpge         L357;
+         aload             10;
+         iload             12;
+         aaload;
+         astore            13;
+         aload             13;  // line 211
+         aload_1;
+         invokestatic      Method com/circular/evox/HookBridge.findClassIfExists:"(Ljava/lang/String;Ljava/lang/ClassLoader;)Ljava/lang/Class;";
+         astore            14;
+         aload             14;  // line 212
+         ifnull            L351;
+         aload_2;  // line 213
+         ldc               String "compose";
+         invokevirtual     Method HookContext.recordHit:"(Ljava/lang/String;)V";
+         aload             14;  // line 214
+         ldc               String "getVisible";
+         new               class AospComposeFamily$6;
+         dup;
+         aload_0;
+         aload_2;
+         invokespecial     Method AospComposeFamily$6."<init>":"(Lcom/circular/evox/family/AospComposeFamily;Lcom/circular/evox/family/HookContext;)V";
+         invokestatic      Method com/circular/evox/HookBridge.hookAllMethods:"(Ljava/lang/Class;Ljava/lang/String;Lcom/circular/evox/HookBridge$HookCallback;)V";
+  L351:  stack_frame_type  same;  // line 210
+         iinc              12, 1;
+         goto              L302;
+  L357:  stack_frame_type  chop3;  // line 231
+         aload_0;
+         aload_1;
+         aload_2;
+         aload_3;
+         invokevirtual     Method hookShadeHeader:"(Ljava/lang/ClassLoader;Lcom/circular/evox/family/HookContext;Lcom/circular/evox/family/ComposeBridge;)V";
+         ldc               String "com.android.systemui.statusbar.systemstatusicons.ui.viewmodel.SystemStatusIconsViewModelImpl";  // line 234
+         aload_1;
+         invokestatic      Method com/circular/evox/HookBridge.findClassIfExists:"(Ljava/lang/String;Ljava/lang/ClassLoader;)Ljava/lang/Class;";
+         astore            10;
+         aload             10;  // line 236
+         ifnull            L414;
+         aload_2;  // line 237
+         ldc               String "compose";
+         invokevirtual     Method HookContext.recordHit:"(Ljava/lang/String;)V";
+         aload             10;  // line 238
+         ldc               String "getBlockedSlots";
+         new               class AospComposeFamily$7;
+         dup;
+         aload_0;
+         invokespecial     Method AospComposeFamily$7."<init>":"(Lcom/circular/evox/family/AospComposeFamily;)V";
+         invokestatic      Method com/circular/evox/HookBridge.hookAllMethods:"(Ljava/lang/Class;Ljava/lang/String;Lcom/circular/evox/HookBridge$HookCallback;)V";
+         aload             10;  // line 255
+         ldc               String "getSlotNames";
+         new               class AospComposeFamily$8;
+         dup;
+         aload_0;
+         aload_2;
+         invokespecial     Method AospComposeFamily$8."<init>":"(Lcom/circular/evox/family/AospComposeFamily;Lcom/circular/evox/family/HookContext;)V";
+         invokestatic      Method com/circular/evox/HookBridge.hookAllMethods:"(Ljava/lang/Class;Ljava/lang/String;Lcom/circular/evox/HookBridge$HookCallback;)V";
+  L414:  stack_frame_type  append;  // line 271
+           locals_map      class java/lang/Class;
+         return;
+    LineTable:
+         line   59:        0
+         line   60:        9
+         line   63:       16
+         line   65:       24
+         line   66:       29
+         line   67:       35
+         line   68:       40
+         line   80:       55
+         line   96:       71
+         line   98:       79
+         line   99:       84
+         line  100:       90
+         line  101:       95
+         line  115:      110
+         line  117:      118
+         line  118:      123
+         line  119:      129
+         line  120:      148
+         line  121:      158
+         line  158:      177
+         line  160:      185
+         line  161:      190
+         line  162:      219
+         line  163:      234
+         line  164:      243
+         line  165:      249
+         line  161:      263
+         line  205:      269
+         line  210:      290
+         line  211:      316
+         line  212:      324
+         line  213:      329
+         line  214:      335
+         line  210:      351
+         line  231:      357
+         line  234:      364
+         line  236:      372
+         line  237:      377
+         line  238:      383
+         line  255:      398
+         line  271:      414
+  }
+
+  private Method hookShadeHeader:"(Ljava/lang/ClassLoader;Lcom/circular/evox/family/HookContext;Lcom/circular/evox/family/ComposeBridge;)V"
+    stack 6  locals 9
+  {
+         try               T0;
+         ldc               String "com.android.systemui.shade.ui.composable.ShadeHeaderKt";  // line 275
+         aload_1;
+         invokestatic      Method com/circular/evox/HookBridge.findClassIfExists:"(Ljava/lang/String;Ljava/lang/ClassLoader;)Ljava/lang/Class;";
+         astore            4;
+         aload             4;  // line 277
+         ifnull            L113;
+         aload_3;
+         invokevirtual     Method ComposeBridge.isShadeReady:"()Z";
+         ifeq              L113;
+         aload             4;  // line 278
+         invokevirtual     Method java/lang/Class.getDeclaredMethods:"()[Ljava/lang/reflect/Method;";
+         astore            5;
+         aload             5;
+         arraylength;
+         istore            6;
+         iconst_0;
+         istore            7;
+  L35:   stack_frame_type  full;
+           locals_map      class AospComposeFamily, class java/lang/ClassLoader, class HookContext, class ComposeBridge, class java/lang/Class, class "[Ljava/lang/reflect/Method;", int, int;
+           stack_map;
+         iload             7;
+         iload             6;
+         if_icmpge         L113;
+         aload             5;
+         iload             7;
+         aaload;
+         astore            8;
+         aload             8;  // line 279
+         invokevirtual     Method java/lang/reflect/Method.getName:"()Ljava/lang/String;";
+         ldc               String "BatteryInfo";
+         invokevirtual     Method java/lang/String.startsWith:"(Ljava/lang/String;)Z";
+         ifeq              L107;
+         aload             8;
+         invokevirtual     Method java/lang/reflect/Method.getModifiers:"()I";  // line 280
+         invokestatic      Method java/lang/reflect/Modifier.isAbstract:"(I)Z";
+         ifne              L107;
+         aload_2;  // line 281
+         ldc               String "composeShade";
+         invokevirtual     Method HookContext.recordHit:"(Ljava/lang/String;)V";
+         aload             8;  // line 282
+         invokevirtual     Method java/lang/reflect/Method.getName:"()Ljava/lang/String;";
+         invokedynamic     InvokeDynamic REF_invokeStatic:Method java/lang/invoke/StringConcatFactory.makeConcatWithConstants:
+                           "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/invoke/CallSite;":
+                           makeConcatWithConstants:"(Ljava/lang/String;)Ljava/lang/String;" {
+                             String "CapsuleBar: HOOK ShadeHeaderKt.\u0001"
+                           };
+         invokestatic      Method com/circular/evox/HookBridge.log:"(Ljava/lang/String;)V";
+         aload             8;  // line 283
+         new               class AospComposeFamily$9;
+         dup;
+         aload_0;
+         aload_2;
+         aload_3;
+         invokespecial     Method AospComposeFamily$9."<init>":"(Lcom/circular/evox/family/AospComposeFamily;Lcom/circular/evox/family/HookContext;Lcom/circular/evox/family/ComposeBridge;)V";
+         invokestatic      Method com/circular/evox/HookBridge.hookExecutable:"(Ljava/lang/reflect/Executable;Lcom/circular/evox/HookBridge$HookCallback;)V";
+  L107:  stack_frame_type  same_ex;  // line 278
+         iinc              7, 1;
+         goto              L35;
+         endtry            T0;
+  L113:  stack_frame_type  full;  // line 301
+           locals_map      class AospComposeFamily, class java/lang/ClassLoader, class HookContext, class ComposeBridge;
+           stack_map;
+         goto              L131;
+         catch             T0 java/lang/Throwable;
+         stack_frame_type  stack1;  // line 299
+           stack_map       class java/lang/Throwable;
+         astore            4;
+         aload             4;  // line 300
+         invokestatic      Method java/lang/String.valueOf:"(Ljava/lang/Object;)Ljava/lang/String;";
+         invokedynamic     InvokeDynamic REF_invokeStatic:Method java/lang/invoke/StringConcatFactory.makeConcatWithConstants:
+                           "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/invoke/CallSite;":
+                           makeConcatWithConstants:"(Ljava/lang/String;)Ljava/lang/String;" {
+                             String "CapsuleBar hookAndroid17ShadeHeader fail: \u0001"
+                           };
+         invokestatic      Method com/circular/evox/HookBridge.log:"(Ljava/lang/String;)V";
+  L131:  stack_frame_type  same;  // line 302
+         return;
+    LineTable:
+         line  275:        0
+         line  277:        8
+         line  278:       20
+         line  279:       49
+         line  280:       64
+         line  281:       73
+         line  282:       79
+         line  283:       92
+         line  278:      107
+         line  301:      113
+         line  299:      116
+         line  300:      118
+         line  302:      131
+  }
+
+  static Method "<clinit>":"()V"
+    stack 4  locals 0
+  {
+         iconst_3;  // line 15
+         anewarray         class java/lang/String;
+         dup;
+         iconst_0;
+         ldc               String "com.android.systemui.keyguard.ui.composable.elements.StatusBarElementProviderKt";
+         aastore;
+         dup;
+         iconst_1;
+         ldc               String "com.android.systemui.shade.ui.composable.ShadeHeaderKt";
+         aastore;
+         dup;
+         iconst_2;
+         ldc               String "com.android.systemui.statusbar.systemstatusicons.ui.compose.SystemStatusIconsKt";
+         aastore;
+         putstatic         Field STRICT_COMPOSE_CLASSES:"[Ljava/lang/String;";
+         return;
+    LineTable:
+         line   15:        0
+  }
+
+  SourceFile               "AospComposeFamily.java";
+
+  InnerClass               class AospComposeFamily$1;
+  InnerClass               public static abstract HookCallback = class com/circular/evox/HookBridge$HookCallback of class com/circular/evox/HookBridge;
+  InnerClass               class AospComposeFamily$2;
+  InnerClass               class AospComposeFamily$3;
+  InnerClass               class AospComposeFamily$4;
+  InnerClass               class AospComposeFamily$5;
+  InnerClass               class AospComposeFamily$6;
+  InnerClass               class AospComposeFamily$7;
+  InnerClass               class AospComposeFamily$8;
+  InnerClass               class AospComposeFamily$9;
+  InnerClass               public static final Lookup = class java/lang/invoke/MethodHandles$Lookup of class java/lang/invoke/MethodHandles;
+
+  NestMembers              AospComposeFamily$9,
+                           AospComposeFamily$8,
+                           AospComposeFamily$7,
+                           AospComposeFamily$6,
+                           AospComposeFamily$5,
+                           AospComposeFamily$4,
+                           AospComposeFamily$3,
+                           AospComposeFamily$2,
+                           AospComposeFamily$1;
+
+  BootstrapMethod          REF_invokeStatic:java/lang/invoke/StringConcatFactory.makeConcatWithConstants:
+                           "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/invoke/CallSite;";
+                           { 
+                             String "CapsuleBar: HOOK Android17 UnifiedBatteryKt composeSlot=\u0001"
+                           }
+
+  BootstrapMethod          REF_invokeStatic:java/lang/invoke/StringConcatFactory.makeConcatWithConstants:
+                           "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/invoke/CallSite;";
+                           { 
+                             String "CapsuleBar: HOOK ShadeHeaderKt.\u0001"
+                           }
+
+  BootstrapMethod          REF_invokeStatic:java/lang/invoke/StringConcatFactory.makeConcatWithConstants:
+                           "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/invoke/CallSite;";
+                           { 
+                             String "CapsuleBar hookAndroid17ShadeHeader fail: \u0001"
+                           }
+} // end Class com/circular/evox/family/AospComposeFamily
