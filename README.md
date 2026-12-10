@@ -1,55 +1,129 @@
 # CapsuleBar
 
-**Android 状态栏三合一聚合胶囊 LSPosed 模块（Modern Xposed API 101+）**  
-**All-in-One Status Bar Capsule LSPosed Module for Android 12–17 (Modern Xposed API 101+)**
+通用 Android 状态栏聚合胶囊 Xposed 模块（**v6.0 / Modern Xposed API 101+**），将状态栏原生电量、Wi-Fi、移动数据与单/双卡信号聚合为紧凑的胶囊或开放圆环组件，支持多厂商系统深度适配与自定义交互手势。
 
-将状态栏右侧的 **Wi-Fi / 移动数据制式、单/双卡信号点阵、电量数字与环形进度条** 融合为一枚极简胶囊或开放圆环，支持热更新自定义外观、颜色、透明填充与触摸手势。
-
----
-
-## ✨ 核心特性 | Key Features
-
-- **双形态外观 | Dual Styles**
-  - **经典胶囊（Classic Capsule）**：左侧 Wi-Fi / 移动数据指示、右侧电量数字、上下单/双卡信号点阵与环绕电量进度条。
-  - **开放圆环（Open Ring）**：244° 开放底口电量进度圆环 + 中央网络指示 + 底部单/双卡信号点阵。
-- **精细排版与缩放 | Layout & Typography**
-  - 支持 **60%–150%** 整体缩放、**X / Y 轴位置微调**（`-24dp ~ +24dp` / `-12dp ~ +12dp`）。
-  - 支持 **电量与网络图标对称间距微调**（`-8dp ~ +8dp`），左右元素相对胶囊中心严格等距。
-  - 移动数据下可自由切换 **流量箭头图标** 或 **网络制式文字（5G / 4G / 3G / 2G）**。
-- **分区域覆盖与独立反色 | Multi-Surface Coverage**
-  - 独立开关控制 **覆盖锁屏状态栏** 与 **覆盖下拉状态栏（QS Header）**。
-  - 主状态栏、锁屏、下拉顶栏三区域独立着色隔离，浅色/深色背景自动精准反色。
-- **灵活配色与背景填充 | Color & Interior Fill**
-  - 强调色支持三档模式：**跟随系统莫奈取色**、**自定义颜色**、**关闭强调色（纯单色自动反色）**。
-  - 支持 **胶囊内背景填充**，可自定义任意颜色并搭配 **0%–100% 不透明度滑块**。
-  - 支持自定义 **低电量警告阈值（0%–50%）**。
-- **胶囊触摸手势 | Touch Gestures**
-  - 支持 **单击 / 长按** 自定义动作：开关移动数据、省电模式、Wi-Fi、蓝牙、手电筒、自动旋转、勿扰、响铃模式、飞行模式、锁屏、截屏、展开通知栏/快捷面板，或直接触发 **系统实时快捷磁贴（QS Tile）**。
-  - 内置下拉防劫持穿透机制，触摸胶囊处下滑可顺畅拉出通知栏。
-- **纯现代架构 | Modern Xposed API 101+**
-  - 基于 `libxposed` API 101+ 构建，配置位于 `META-INF/xposed/`，隐藏桌面图标，直接从 LSPosed 管理器进入设置页；内置一键 **重启 SystemUI** 按钮。
+[English](#english)
 
 ---
 
-## 📱 兼容性 | Compatibility
+## 核心特性
 
-- **系统版本**：Android 12 – Android 17（API 31–37）
-- **已适配 ROM**：AOSP、Evolution X、LineageOS、Pixel（含 Android 17 Compose 状态栏）、ColorOS / OxygenOS、MIUI / HyperOS
-- **依赖环境**：LSPosed（支持 Modern Xposed API 101+），作用域勾选 **系统界面（`com.android.systemui`）**
+- **双视觉样式**：支持「经典胶囊」与「开放圆环」（约 256° 电量弧 + 居中网络图标 + 单/双卡信号点阵）两种风格，支持自定义胶囊背景填充颜色与透明度。
+- **精细排版控制**：支持图标大小缩放（`60%–150%`）、水平/垂直微调（X/Y）、电量与网络图标间距调节，以及移动数据「流量图标 / 4G·5G 制式」切换。
+- **动态色彩与反色**：支持跟随系统 Monet 莫奈取色或自定义 `#RRGGBB` 颜色（充电、低电量阈值、省电模式），自动同步浅色/深色状态栏反色。
+- **多区域独立覆盖**：支持分别开关「覆盖锁屏状态栏」与「覆盖下拉通知栏 / 控制中心顶栏」，自动隐藏对应区域的原生电池、Wi-Fi 与移动信号图标。
+- **自定义快捷手势**：支持单击、长按触发系统操作或直接联动系统快捷设置（QS）磁贴；配置采用 Device-Protected Storage 持久化，重启后不丢配置。
+- **高性能低开销**：全局视图拦截内置类类型与资源 ID 极速缓存路径，大幅降低下拉通知栏与展开控制中心动画期间的主线程开销。
+- **纯净轻量**：基于 Modern Xposed API 101+（`libxposed`），默认隐藏桌面图标（从 LSPosed 模块列表直接打开设置页），右上角内置一键重启 SystemUI。
 
----
+## 派系化 ROM 适配
 
-## 🚀 安装与使用 | Installation
+采用「跨厂商公共核心 + ROM 派系隔离」模块化架构（详见 [`ARCHITECTURE.md`](ARCHITECTURE.md)），运行时自动探测并匹配对应派系：
 
-1. 从 [Releases](https://github.com/MOUAJMD) 下载最新 `CapsuleBar-v5.0.apk` 并安装。
-2. 打开 **LSPosed 管理器 → 模块 → CapsuleBar**，启用模块并勾选 **系统界面（`com.android.systemui`）**。
-3. 在 LSPosed 模块页点击设置图标打开 CapsuleBar，点击右上角 **重启 SystemUI** 生效（外观、配色与手势修改均支持热更新）。
+- **类原生 / AOSP（Android 12–17）**：Evolution X、LineageOS、crDroid、PixelOS 等，涵盖传统 View 状态栏与 Android 17 Compose 状态栏。
+- **ColorOS / OxygenOS / RealmeUI**：深度适配 ColorOS 17 分离式通知中心与控制中心双顶栏、宽度预算防溢出及下拉过渡防重叠。
+- **MIUI / HyperOS**：适配 MIUI 14 及 HyperOS 3 / 4，覆盖主状态栏、锁屏、下拉通知栏与控制中心顶栏。
+- **OriginOS**：支持 vivo / iQOO OriginOS 状态栏、锁屏与顶栏适配。
 
----
+## 使用方法
 
-## 🛠️ 本地构建 | Build from Source
+1. 安装 `CapsuleBar` APK。
+2. 在 **LSPosed** 中启用模块，作用域仅勾选 **系统界面（`com.android.systemui`）**。
+3. 重启系统界面（或重启设备）。
+4. 从 LSPosed 模块列表中点击本模块打开设置页；修改开关或覆盖区域后，点击右上角「重启 SystemUI」即可生效。
 
-支持在 Termux（ARM64）或 Linux 环境使用 Android SDK + JDK 17+ 一键构建：
+## 从源码构建（Termux / Linux）
+
+仓库不包含签名密钥与构建产物。构建前需准备好 Android SDK（`aapt2`、`r8.jar` / `d8`、`zipalign`、`apksigner` 及 `android-35/android.jar`），并生成本地调试证书：
+
+```bash
+mkdir -p signing
+keytool -genkeypair -v \
+  -keystore signing/debug_statusbar.keystore \
+  -alias androiddebugkey \
+  -keyalg RSA -keysize 2048 -validity 10000 \
+  -storepass android -keypass android \
+  -dname "CN=Android Debug,O=Android,C=US"
+```
+
+执行一键编译脚本：
 
 ```bash
 bash BUILD.sh
+```
+
+编译完成后会在 `build/` 目录生成已签名的 `CapsuleBar-v6.0.apk`。
+
+## 作者与致谢
+
+- 酷安：`@C_AJMD_W`
+- GitHub：`@MOUAJMD`
+
+## 免责声明
+
+本模块通过 Xposed 框架修改 `com.android.systemui` 行为，仅供学习与个人折腾使用。使用前请做好数据备份并了解系统界面异常时的恢复方式（如在 Recovery 或模块管理器中禁用模块）。
+
+---
+
+<a id="english"></a>
+
+# CapsuleBar (English)
+
+A universal Android status bar capsule module built on **Modern Xposed API 101+** (`libxposed`). It consolidates the native battery, Wi-Fi, mobile data, and single/dual-SIM signal indicators into a compact capsule or open-ring indicator, with modular multi-ROM support and customizable gestures.
+
+## Highlights
+
+- **Two Visual Styles**: Switch between **Classic Capsule** and **Open Ring** (~256° battery arc with centered network icon and single/dual-SIM signal dots), with optional capsule background fill color and opacity.
+- **Fine-Grained Layout Control**: Icon scaling (`60%–150%`), X/Y offset tuning, inner spacing adjustment, and toggleable mobile data display (traffic arrows or `4G`/`5G` text).
+- **Dynamic Theming & Auto Tint**: Supports System Monet or custom `#RRGGBB` colors for charging, low battery (custom threshold), and power-save states, with automatic light/dark status bar tint syncing.
+- **Per-Surface Coverage Toggles**: Independently enable or disable replacement on the **Lockscreen status bar** and **Notification Shade / Control Center header**, hiding native battery, Wi-Fi, and mobile icons accordingly.
+- **Custom Gestures & Reboot Persistence**: Bind tap and long-press actions to system shortcuts or live Quick Settings (QS) tiles. Preferences are cached in Device-Protected Storage so settings survive reboots cleanly during Direct Boot.
+- **Low-Overhead Hooking**: Fast-path class and resource-ID caching eliminates unnecessary view-tree traversals during shade pull-down and expansion animations.
+- **Clean & Self-Contained**: Hidden launcher icon (open settings directly from LSPosed Manager) with a built-in top-right **Restart SystemUI** button.
+
+## Supported ROM Families
+
+Built on a modular ROM-family architecture (see [`ARCHITECTURE.md`](ARCHITECTURE.md)) with automatic runtime detection:
+
+- **AOSP / Custom ROMs (Android 12–17)**: Evolution X, LineageOS, crDroid, PixelOS, including both legacy View-based and Android 17 Compose status bars.
+- **ColorOS / OxygenOS / RealmeUI**: Includes ColorOS 17 split Notification Center & Control Center header support, width budgeting, and smooth shade transition handling.
+- **MIUI / HyperOS**: Supports MIUI 14 and HyperOS 3 / 4 across home status bar, lockscreen, notification shade, and Control Center headers.
+- **OriginOS**: Supports vivo / iQOO OriginOS status bar, lockscreen, and header layouts.
+
+## Usage
+
+1. Install the `CapsuleBar` APK.
+2. Enable the module in **LSPosed** and select **System UI (`com.android.systemui`)** as its scope.
+3. Restart SystemUI (or reboot the device).
+4. Open module settings from LSPosed Manager. After changing coverage toggles, tap **Restart SystemUI** in the top-right corner.
+
+## Building from Source (Termux / Linux)
+
+Keystores and build artifacts are excluded from this repository. Ensure Android SDK tools (`aapt2`, `r8.jar`, `zipalign`, `apksigner`, `android-35/android.jar`) are available, then generate a local debug keystore:
+
+```bash
+mkdir -p signing
+keytool -genkeypair -v \
+  -keystore signing/debug_statusbar.keystore \
+  -alias androiddebugkey \
+  -keyalg RSA -keysize 2048 -validity 10000 \
+  -storepass android -keypass android \
+  -dname "CN=Android Debug,O=Android,C=US"
+```
+
+Run the build script:
+
+```bash
+bash BUILD.sh
+```
+
+The signed APK (`CapsuleBar-v6.0.apk`) will be output to `build/`.
+
+## Author
+
+- CoolApk: `@C_AJMD_W`
+- GitHub: `@MOUAJMD`
+
+## Disclaimer
+
+This module modifies `com.android.systemui` via Xposed for educational and personal customization purposes. Back up your data and know how to disable Xposed modules if SystemUI behaves unexpectedly on untested ROM builds.
