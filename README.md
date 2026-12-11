@@ -61,7 +61,7 @@ bash BUILD.sh
 
 ## 免责声明
 
-本模块通过 Xposed 框架修改 `com.android.systemui` 行为，仅供学习与个人折腾使用。使用前请做好数据备份并了解系统界面异常时的恢复方式（如在 Recovery 或模块管理器中禁用模块）。
+本模块通过 Xposed 框架修改 `com.android.systemui` 行为。使用前请做好数据备份并了解系统界面异常时的恢复方式（如在 Recovery 或模块管理器中禁用模块）。
 
 ---
 
