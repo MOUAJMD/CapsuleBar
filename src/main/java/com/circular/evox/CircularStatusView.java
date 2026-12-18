@@ -46,6 +46,8 @@ public class CircularStatusView extends View {
     public int offsetXdp = 0;
     public int offsetYdp = 0;
     public String colorMode = GestureConfig.COLOR_MODE_MONET;
+    public boolean chargeColorEnabled = GestureConfig.DEFAULT_BATTERY_STATE_COLOR_ENABLED;
+    public boolean powerSaveColorEnabled = GestureConfig.DEFAULT_BATTERY_STATE_COLOR_ENABLED;
     public int customChargeColor = GestureConfig.DEFAULT_CUSTOM_CHARGE_COLOR;
     public int customLowBattColor = GestureConfig.DEFAULT_CUSTOM_LOW_BATT_COLOR;
     public int customPowerSaveColor = GestureConfig.DEFAULT_CUSTOM_POWER_SAVE_COLOR;
@@ -106,6 +108,8 @@ public class CircularStatusView extends View {
         this.offsetYdp = GestureConfig.clampOffsetY(cfg.offsetYdp);
         this.lowBattThreshold = cfg.lowBattThreshold;
         this.colorMode = cfg.colorMode;
+        this.chargeColorEnabled = cfg.chargeColorEnabled;
+        this.powerSaveColorEnabled = cfg.powerSaveColorEnabled;
         this.customChargeColor = cfg.customChargeColor;
         this.customLowBattColor = cfg.customLowBattColor;
         this.customPowerSaveColor = cfg.customPowerSaveColor;
@@ -287,7 +291,7 @@ public class CircularStatusView extends View {
         return GestureConfig.COLOR_MODE_OFF.equals(colorMode);
     }
 
-    private int resolveChargeBarColor() {
+    private int resolveMonetAccentColor() {
         if (isAccentDisabled()) return tintColor;
         if (isCustomColorMode()) return customChargeColor;
         int col = lookupSystemColor(new String[]{
@@ -314,7 +318,7 @@ public class CircularStatusView extends View {
         int col = lookupSystemColor(resNames);
         if (col != 0) return col;
 
-        int base = resolveChargeBarColor();
+        int base = resolveMonetAccentColor();
         float[] hsv = new float[3];
         Color.colorToHSV(base, hsv);
         hsv[1] = Math.min(1f, hsv[1] * 1.15f);
@@ -395,12 +399,15 @@ public class CircularStatusView extends View {
     }
 
     private int resolveActiveBatteryBarColor() {
-        boolean isLowBattRed = (lowBattThreshold > 0 && batteryLevel <= lowBattThreshold);
-        return isCharging
-                ? resolveChargeBarColor()
-                : (isLowBattRed
-                        ? resolveLowBattColor()
-                        : (isPowerSaveMode ? resolvePowerSaveColor() : tintColor));
+        if (isAccentDisabled()) return tintColor;
+        if (isCharging) {
+            if (!chargeColorEnabled) return tintColor;
+            if (isCustomColorMode()) return customChargeColor;
+            return isDarkColor(tintColor) ? 0xFF087F4E : 0xFF34D399;
+        }
+        if (isPowerSaveMode && powerSaveColorEnabled) return resolvePowerSaveColor();
+        if (lowBattThreshold > 0 && batteryLevel <= lowBattThreshold) return resolveLowBattColor();
+        return tintColor;
     }
 
     /**

@@ -98,6 +98,8 @@ public class SettingsActivity extends Activity {
     private Switch qsHeaderSwitch;
 
     private TextView colorModeValue;
+    private Switch chargeColorSwitch;
+    private Switch powerSaveColorSwitch;
     private LinearLayout customColorBox;
     private View chargeSwatch;
     private View lowBattSwatch;
@@ -244,6 +246,8 @@ public class SettingsActivity extends Activity {
         config.showOnLockscreen = prefs.getBoolean(GestureConfig.KEY_SHOW_LOCKSCREEN, false);
         config.showOnQsHeader = prefs.getBoolean(GestureConfig.KEY_SHOW_QS_HEADER, false);
         config.colorMode = prefs.getString(GestureConfig.KEY_COLOR_MODE, GestureConfig.COLOR_MODE_MONET);
+        config.chargeColorEnabled = prefs.getBoolean(GestureConfig.KEY_CHARGE_COLOR_ENABLED, GestureConfig.DEFAULT_BATTERY_STATE_COLOR_ENABLED);
+        config.powerSaveColorEnabled = prefs.getBoolean(GestureConfig.KEY_POWER_SAVE_COLOR_ENABLED, GestureConfig.DEFAULT_BATTERY_STATE_COLOR_ENABLED);
         config.customChargeColor = prefs.getInt(GestureConfig.KEY_CUSTOM_CHARGE_COLOR, GestureConfig.DEFAULT_CUSTOM_CHARGE_COLOR);
         config.customLowBattColor = prefs.getInt(GestureConfig.KEY_CUSTOM_LOW_BATT_COLOR, GestureConfig.DEFAULT_CUSTOM_LOW_BATT_COLOR);
         config.customPowerSaveColor = prefs.getInt(GestureConfig.KEY_CUSTOM_POWER_SAVE_COLOR, GestureConfig.DEFAULT_CUSTOM_POWER_SAVE_COLOR);
@@ -273,6 +277,8 @@ public class SettingsActivity extends Activity {
                 .putBoolean(GestureConfig.KEY_SHOW_LOCKSCREEN, config.showOnLockscreen)
                 .putBoolean(GestureConfig.KEY_SHOW_QS_HEADER, config.showOnQsHeader)
                 .putString(GestureConfig.KEY_COLOR_MODE, config.colorMode)
+                .putBoolean(GestureConfig.KEY_CHARGE_COLOR_ENABLED, config.chargeColorEnabled)
+                .putBoolean(GestureConfig.KEY_POWER_SAVE_COLOR_ENABLED, config.powerSaveColorEnabled)
                 .putInt(GestureConfig.KEY_CUSTOM_CHARGE_COLOR, config.customChargeColor)
                 .putInt(GestureConfig.KEY_CUSTOM_LOW_BATT_COLOR, config.customLowBattColor)
                 .putInt(GestureConfig.KEY_CUSTOM_POWER_SAVE_COLOR, config.customPowerSaveColor)
@@ -535,7 +541,18 @@ public class SettingsActivity extends Activity {
         // 颜色自定义分组
         root.addView(createSectionHeader("颜色设置"), sectionLp());
         LinearLayout colorCard = createCard();
-        colorModeValue = addGestureRow(colorCard, "强调色模式", "可选莫奈取色、自定义颜色，或彻底关闭强调色（纯单色）", this::showColorModePicker);
+        colorModeValue = addGestureRow(colorCard, "强调色模式", "可选系统配色、自定义颜色，或彻底关闭强调色（纯单色）", this::showColorModePicker);
+
+        colorCard.addView(createDivider());
+        chargeColorSwitch = addSwitchRow(colorCard, "充电强调色", "充电时电量线条显示绿色（自定义模式使用所选颜色）", checked -> {
+            config.chargeColorEnabled = checked;
+            saveAndBroadcast();
+        });
+        colorCard.addView(createDivider());
+        powerSaveColorSwitch = addSwitchRow(colorCard, "省电模式强调色", "省电模式时电量线条显示黄色，充电优先（自定义模式使用所选颜色）", checked -> {
+            config.powerSaveColorEnabled = checked;
+            saveAndBroadcast();
+        });
 
         customColorBox = new LinearLayout(this);
         customColorBox.setOrientation(LinearLayout.VERTICAL);
@@ -721,6 +738,8 @@ public class SettingsActivity extends Activity {
                     config.showOnLockscreen = false;
                     config.showOnQsHeader = false;
                     config.colorMode = GestureConfig.COLOR_MODE_MONET;
+                    config.chargeColorEnabled = GestureConfig.DEFAULT_BATTERY_STATE_COLOR_ENABLED;
+                    config.powerSaveColorEnabled = GestureConfig.DEFAULT_BATTERY_STATE_COLOR_ENABLED;
                     config.customChargeColor = GestureConfig.DEFAULT_CUSTOM_CHARGE_COLOR;
                     config.customLowBattColor = GestureConfig.DEFAULT_CUSTOM_LOW_BATT_COLOR;
                     config.customPowerSaveColor = GestureConfig.DEFAULT_CUSTOM_POWER_SAVE_COLOR;
@@ -1277,6 +1296,8 @@ public class SettingsActivity extends Activity {
         boolean customCol = GestureConfig.COLOR_MODE_CUSTOM.equals(config.colorMode);
         boolean offCol = GestureConfig.COLOR_MODE_OFF.equals(config.colorMode);
         colorModeValue.setText(customCol ? "自定义颜色" : (offCol ? "已关闭强调色（纯单色）" : "跟随系统莫奈取色"));
+        chargeColorSwitch.setChecked(config.chargeColorEnabled);
+        powerSaveColorSwitch.setChecked(config.powerSaveColorEnabled);
         customColorBox.setVisibility(customCol ? View.VISIBLE : View.GONE);
         setSwatchColor(chargeSwatch, config.customChargeColor);
         capsuleFillSwitch.setChecked(config.capsuleFillEnabled);
