@@ -541,34 +541,35 @@ public class SettingsActivity extends Activity {
         // 颜色自定义分组
         root.addView(createSectionHeader("颜色设置"), sectionLp());
         LinearLayout colorCard = createCard();
-        colorModeValue = addGestureRow(colorCard, "强调色模式", "可选系统配色、自定义颜色，或彻底关闭强调色（纯单色）", this::showColorModePicker);
+        colorModeValue = addGestureRow(colorCard, "强调色模式", "控制低电量与隧道网络强调色，充电和省电模式颜色独立设置", this::showColorModePicker);
 
         colorCard.addView(createDivider());
-        chargeColorSwitch = addSwitchRow(colorCard, "充电强调色", "充电时电量线条显示绿色（自定义模式使用所选颜色）", checked -> {
+        chargeColorSwitch = addSwitchRow(colorCard, "充电强调色", "充电时电量线条变色，默认绿色，独立于强调色模式", checked -> {
             config.chargeColorEnabled = checked;
             saveAndBroadcast();
         });
         colorCard.addView(createDivider());
-        powerSaveColorSwitch = addSwitchRow(colorCard, "省电模式强调色", "省电模式时电量线条显示黄色，充电优先（自定义模式使用所选颜色）", checked -> {
+        chargeSwatch = addColorRow(colorCard, "充电进度条颜色", () -> showColorPicker("充电进度条颜色", config.customChargeColor, c -> {
+            config.customChargeColor = c; saveAndBroadcast();
+        }));
+        colorCard.addView(createDivider());
+        powerSaveColorSwitch = addSwitchRow(colorCard, "省电模式强调色", "省电模式时电量线条变色，默认黄色，充电优先", checked -> {
             config.powerSaveColorEnabled = checked;
             saveAndBroadcast();
         });
+
+        colorCard.addView(createDivider());
+        powerSaveSwatch = addColorRow(colorCard, "省电模式进度条颜色", () -> showColorPicker("省电模式进度条颜色", config.customPowerSaveColor, c -> {
+            config.customPowerSaveColor = c; saveAndBroadcast();
+        }));
 
         customColorBox = new LinearLayout(this);
         customColorBox.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams ccbLp = matchWrap();
         ccbLp.topMargin = dp(8);
         customColorBox.addView(createDivider());
-        chargeSwatch = addColorRow(customColorBox, "充电进度条颜色", () -> showColorPicker("充电进度条颜色", config.customChargeColor, c -> {
-            config.customChargeColor = c; saveAndBroadcast();
-        }));
-        customColorBox.addView(createDivider());
         lowBattSwatch = addColorRow(customColorBox, "低电量警告条颜色", () -> showColorPicker("低电量警告条颜色", config.customLowBattColor, c -> {
             config.customLowBattColor = c; saveAndBroadcast();
-        }));
-        customColorBox.addView(createDivider());
-        powerSaveSwatch = addColorRow(customColorBox, "省电模式进度条颜色", () -> showColorPicker("省电模式进度条颜色", config.customPowerSaveColor, c -> {
-            config.customPowerSaveColor = c; saveAndBroadcast();
         }));
         customColorBox.addView(createDivider());
         vpnSwatch = addColorRow(customColorBox, "隧道网络指示颜色", () -> showColorPicker("隧道网络指示颜色", config.customVpnColor, c -> {
@@ -687,7 +688,7 @@ public class SettingsActivity extends Activity {
         TextView infoText = new TextView(this);
         infoText.setText("• 样式与点阵：支持经典胶囊与开放圆环两种样式；5G 显示 5 颗点，4G 及其他显示 4 颗点；单卡单行点，双卡双行（上 SIM1 下 SIM2），无卡保留 4 颗暗点。\n"
                 + "• 网络图标：使用 Wi-Fi 时显示 Wi-Fi 图标，使用移动数据时切换为流量双箭头，均未连接时显示暗 Wi-Fi。\n"
-                + "• 电量条与颜色：支持跟随系统莫奈取色或自定义颜色；电量数字始终随背景黑白反色。\n"
+                + "• 电量条与颜色：充电与省电模式颜色独立设置；低电量颜色可跟随系统或自定义；电量数字始终随背景黑白反色。\n"
                 + "• 虚拟专用网络指示：在线时自动着色对应通道图标与信号点，并隐藏状态栏原生钥匙图标。\n"
                 + "• 若修改自定义功能后未立即生效，请点击页面右上角「重启 SystemUI」按钮。");
         infoText.setTextColor(colorTextSecondary);
@@ -841,7 +842,7 @@ public class SettingsActivity extends Activity {
     }
 
     private void showColorModePicker() {
-        String[] labels = new String[]{"跟随系统莫奈取色（推荐）", "自定义颜色", "关闭强调色（纯单色）"};
+        String[] labels = new String[]{"跟随系统莫奈取色（推荐）", "自定义颜色", "关闭其他强调色"};
         int cur = GestureConfig.COLOR_MODE_CUSTOM.equals(config.colorMode) ? 1
                 : (GestureConfig.COLOR_MODE_OFF.equals(config.colorMode) ? 2 : 0);
         new AlertDialog.Builder(this)
@@ -1295,7 +1296,7 @@ public class SettingsActivity extends Activity {
 
         boolean customCol = GestureConfig.COLOR_MODE_CUSTOM.equals(config.colorMode);
         boolean offCol = GestureConfig.COLOR_MODE_OFF.equals(config.colorMode);
-        colorModeValue.setText(customCol ? "自定义颜色" : (offCol ? "已关闭强调色（纯单色）" : "跟随系统莫奈取色"));
+        colorModeValue.setText(customCol ? "自定义颜色" : (offCol ? "已关闭其他强调色" : "跟随系统莫奈取色"));
         chargeColorSwitch.setChecked(config.chargeColorEnabled);
         powerSaveColorSwitch.setChecked(config.powerSaveColorEnabled);
         customColorBox.setVisibility(customCol ? View.VISIBLE : View.GONE);

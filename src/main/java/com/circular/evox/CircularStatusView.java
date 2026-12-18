@@ -339,10 +339,10 @@ public class CircularStatusView extends View {
     }
 
     private int resolvePowerSaveColor() {
-        if (isAccentDisabled()) return tintColor;
-        if (isCustomColorMode()) return customPowerSaveColor;
-        boolean isDarkIcons = isDarkColor(tintColor);
-        return isDarkIcons ? Color.parseColor("#B87D00") : Color.parseColor("#FDD663");
+        if (customPowerSaveColor == GestureConfig.DEFAULT_CUSTOM_POWER_SAVE_COLOR && isDarkColor(tintColor)) {
+            return 0xFFB87D00;
+        }
+        return customPowerSaveColor;
     }
 
     private int lookupSystemColor(String[] names) {
@@ -399,11 +399,12 @@ public class CircularStatusView extends View {
     }
 
     private int resolveActiveBatteryBarColor() {
-        if (isAccentDisabled()) return tintColor;
         if (isCharging) {
             if (!chargeColorEnabled) return tintColor;
-            if (isCustomColorMode()) return customChargeColor;
-            return isDarkColor(tintColor) ? 0xFF087F4E : 0xFF34D399;
+            if (customChargeColor == GestureConfig.DEFAULT_CUSTOM_CHARGE_COLOR && isDarkColor(tintColor)) {
+                return 0xFF087F4E;
+            }
+            return customChargeColor;
         }
         if (isPowerSaveMode && powerSaveColorEnabled) return resolvePowerSaveColor();
         if (lowBattThreshold > 0 && batteryLevel <= lowBattThreshold) return resolveLowBattColor();
@@ -652,7 +653,7 @@ public class CircularStatusView extends View {
         String genText = useGenText ? resolveActiveCellularGen() : null;
         float iconHalfW;
         if (useGenText) {
-            textPaint.setTextSize(h * 0.46f);
+            textPaint.setTextSize(h * 0.49f);
             iconHalfW = textPaint.measureText(genText) * 0.5f;
         } else {
             iconHalfW = h * 0.24f;
@@ -675,7 +676,7 @@ public class CircularStatusView extends View {
             boolean vpnOnData = (vpnCellularSlot >= 0 && !vpnOnWifi);
             int cellCol = vpnOnData ? vpnAccentColor : tintColor;
             if (useGenText) {
-                drawCellularGenText(canvas, netIconCx, cy, h * 0.46f, genText, cellCol);
+                drawCellularGenText(canvas, netIconCx, cy, h * 0.49f, genText, cellCol);
             } else {
                 drawCellularDataIcon(canvas, netIconCx, cy, h * 0.44f, cellCol, strokeW);
             }
@@ -714,9 +715,7 @@ public class CircularStatusView extends View {
         textPaint.setTextAlign(Paint.Align.LEFT);
         textPaint.setColor(color);
         textPaint.setTextSize(textSize);
-        textPaint.setStyle(Paint.Style.FILL_AND_STROKE);
-        textPaint.setStrokeWidth(Math.max(0.8f, textSize * 0.045f));
-        textPaint.setStrokeJoin(Paint.Join.ROUND);
+        textPaint.setStyle(Paint.Style.FILL);
         Rect r = new Rect();
         try { textPaint.getTextBounds(genText, 0, genText.length(), r); }
         catch (Throwable ignored) { r.set(0, 0, 0, 0); }
@@ -725,8 +724,6 @@ public class CircularStatusView extends View {
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         float baseline = cy - (fm.ascent + fm.descent) * 0.5f;
         canvas.drawText(genText, x, baseline, textPaint);
-        textPaint.setStyle(Paint.Style.FILL);
-        textPaint.setStrokeWidth(0f);
     }
 
     private void drawWifiIcon(Canvas canvas, float cx, float cy, float size,
