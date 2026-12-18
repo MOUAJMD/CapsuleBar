@@ -46,12 +46,15 @@ public class CircularStatusView extends View {
     public int offsetXdp = 0;
     public int offsetYdp = 0;
     public String colorMode = GestureConfig.COLOR_MODE_MONET;
+    public boolean chargeColorEnabled = GestureConfig.DEFAULT_BATTERY_STATE_COLOR_ENABLED;
+    public boolean powerSaveColorEnabled = GestureConfig.DEFAULT_BATTERY_STATE_COLOR_ENABLED;
     public int customChargeColor = GestureConfig.DEFAULT_CUSTOM_CHARGE_COLOR;
     public int customLowBattColor = GestureConfig.DEFAULT_CUSTOM_LOW_BATT_COLOR;
     public int customPowerSaveColor = GestureConfig.DEFAULT_CUSTOM_POWER_SAVE_COLOR;
     public int customVpnColor = GestureConfig.DEFAULT_CUSTOM_VPN_COLOR;
     public int innerGapDp = 0;
     public String cellDisplayMode = GestureConfig.CELL_DISPLAY_ICON;
+    public boolean singleDataSim = false;
     public boolean capsuleFillEnabled = false;
     public int capsuleFillColor = GestureConfig.DEFAULT_CAPSULE_FILL_COLOR;
     public int capsuleFillAlpha = GestureConfig.DEFAULT_CAPSULE_FILL_ALPHA;
@@ -106,12 +109,15 @@ public class CircularStatusView extends View {
         this.offsetYdp = GestureConfig.clampOffsetY(cfg.offsetYdp);
         this.lowBattThreshold = cfg.lowBattThreshold;
         this.colorMode = cfg.colorMode;
+        this.chargeColorEnabled = cfg.chargeColorEnabled;
+        this.powerSaveColorEnabled = cfg.powerSaveColorEnabled;
         this.customChargeColor = cfg.customChargeColor;
         this.customLowBattColor = cfg.customLowBattColor;
         this.customPowerSaveColor = cfg.customPowerSaveColor;
         this.customVpnColor = cfg.customVpnColor;
         this.innerGapDp = GestureConfig.clampInnerGap(cfg.innerGapDp);
         this.cellDisplayMode = cfg.cellDisplayMode != null ? cfg.cellDisplayMode : GestureConfig.CELL_DISPLAY_ICON;
+        this.singleDataSim = cfg.singleDataSim;
         this.capsuleFillEnabled = cfg.capsuleFillEnabled;
         this.capsuleFillColor = cfg.capsuleFillColor;
         this.capsuleFillAlpha = GestureConfig.clampFillAlpha(cfg.capsuleFillAlpha);
@@ -287,7 +293,7 @@ public class CircularStatusView extends View {
         return GestureConfig.COLOR_MODE_OFF.equals(colorMode);
     }
 
-    private int resolveChargeBarColor() {
+    private int resolveMonetAccentColor() {
         if (isAccentDisabled()) return tintColor;
         if (isCustomColorMode()) return customChargeColor;
         int col = lookupSystemColor(new String[]{
@@ -314,7 +320,7 @@ public class CircularStatusView extends View {
         int col = lookupSystemColor(resNames);
         if (col != 0) return col;
 
-        int base = resolveChargeBarColor();
+        int base = resolveMonetAccentColor();
         float[] hsv = new float[3];
         Color.colorToHSV(base, hsv);
         hsv[1] = Math.min(1f, hsv[1] * 1.15f);
@@ -335,10 +341,10 @@ public class CircularStatusView extends View {
     }
 
     private int resolvePowerSaveColor() {
-        if (isAccentDisabled()) return tintColor;
-        if (isCustomColorMode()) return customPowerSaveColor;
-        boolean isDarkIcons = isDarkColor(tintColor);
-        return isDarkIcons ? Color.parseColor("#B87D00") : Color.parseColor("#FDD663");
+        if (customPowerSaveColor == GestureConfig.DEFAULT_CUSTOM_POWER_SAVE_COLOR && isDarkColor(tintColor)) {
+            return 0xFFB87D00;
+        }
+        return customPowerSaveColor;
     }
 
     private int lookupSystemColor(String[] names) {
@@ -395,17 +401,28 @@ public class CircularStatusView extends View {
     }
 
     private int resolveActiveBatteryBarColor() {
-        boolean isLowBattRed = (lowBattThreshold > 0 && batteryLevel <= lowBattThreshold);
-        return isCharging
-                ? resolveChargeBarColor()
-                : (isLowBattRed
-                        ? resolveLowBattColor()
-                        : (isPowerSaveMode ? resolvePowerSaveColor() : tintColor));
+        if (isCharging) {
+            if (!chargeColorEnabled) return tintColor;
+            if (customChargeColor == GestureConfig.DEFAULT_CUSTOM_CHARGE_COLOR && isDarkColor(tintColor)) {
+                return 0xFF087F4E;
+            }
+            return customChargeColor;
+        }
+        if (isPowerSaveMode && powerSaveColorEnabled) return resolvePowerSaveColor();
+        if (lowBattThreshold > 0 && batteryLevel <= lowBattThreshold) return resolveLowBattColor();
+        return tintColor;
     }
 
     /**
      * 新增环形样式：上方开放底口圆环电量进度 + 中央 Wi-Fi/流量图标 + 底部开口单卡单行/双卡双行点阵（上 SIM1 下 SIM2）。
      */
+    private int singleSignalSlot() {
+        if (dataSlot == 0 || dataSlot == 1) return dataSlot;
+        if (sim1Level >= 0) return 0;
+        if (sim2Level >= 0) return 1;
+        return -1;
+    }
+
     private void drawRingStyle(Canvas canvas, float w, float h) {
         float minDim = Math.min(w, h);
         float strokeW = minDim * 0.072f;
@@ -452,9 +469,10 @@ public class CircularStatusView extends View {
             drawWifiIcon(canvas, cx, iconCy, iconSize, false, 0, vpnAccentColor, strokeW);
         }
 
-        // 底部开口信号点阵：更大更清晰，单卡单行、双卡双行（上 SIM1 下 SIM2）、无卡单行 4 暗点
-        boolean hasSim1 = (sim1Level >= 0);
-        boolean hasSim2 = (sim2Level >= 0);
+        // 底部开口信号点阵：单卡模式将上网卡居中显示。
+        int selectedSlot = singleSignalSlot();
+        boolean hasSim1 = sim1Level >= 0 && (!singleDataSim || selectedSlot == 0);
+        boolean hasSim2 = sim2Level >= 0 && (!singleDataSim || selectedSlot == 1);
         boolean dualSim = hasSim1 && hasSim2;
 
         float dotRadius = Math.max(1.2f, minDim * 0.040f);
@@ -517,8 +535,9 @@ public class CircularStatusView extends View {
         float straightLeft = left + radius;
         float straightRight = right - radius;
 
-        boolean hasSim1 = (sim1Level >= 0);
-        boolean hasSim2 = (sim2Level >= 0);
+        int selectedSlot = singleSignalSlot();
+        boolean hasSim1 = sim1Level >= 0 && (!singleDataSim || selectedSlot == 0);
+        boolean hasSim2 = sim2Level >= 0 && (!singleDataSim || selectedSlot == 1);
         boolean dualSim = hasSim1 && hasSim2;
 
         boolean hasTopDots = dualSim;
@@ -645,7 +664,7 @@ public class CircularStatusView extends View {
         String genText = useGenText ? resolveActiveCellularGen() : null;
         float iconHalfW;
         if (useGenText) {
-            textPaint.setTextSize(h * 0.46f);
+            textPaint.setTextSize(h * 0.49f);
             iconHalfW = textPaint.measureText(genText) * 0.5f;
         } else {
             iconHalfW = h * 0.24f;
@@ -668,7 +687,7 @@ public class CircularStatusView extends View {
             boolean vpnOnData = (vpnCellularSlot >= 0 && !vpnOnWifi);
             int cellCol = vpnOnData ? vpnAccentColor : tintColor;
             if (useGenText) {
-                drawCellularGenText(canvas, netIconCx, cy, h * 0.46f, genText, cellCol);
+                drawCellularGenText(canvas, netIconCx, cy, h * 0.49f, genText, cellCol);
             } else {
                 drawCellularDataIcon(canvas, netIconCx, cy, h * 0.44f, cellCol, strokeW);
             }
@@ -707,9 +726,7 @@ public class CircularStatusView extends View {
         textPaint.setTextAlign(Paint.Align.LEFT);
         textPaint.setColor(color);
         textPaint.setTextSize(textSize);
-        textPaint.setStyle(Paint.Style.FILL_AND_STROKE);
-        textPaint.setStrokeWidth(Math.max(0.8f, textSize * 0.045f));
-        textPaint.setStrokeJoin(Paint.Join.ROUND);
+        textPaint.setStyle(Paint.Style.FILL);
         Rect r = new Rect();
         try { textPaint.getTextBounds(genText, 0, genText.length(), r); }
         catch (Throwable ignored) { r.set(0, 0, 0, 0); }
@@ -718,8 +735,6 @@ public class CircularStatusView extends View {
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         float baseline = cy - (fm.ascent + fm.descent) * 0.5f;
         canvas.drawText(genText, x, baseline, textPaint);
-        textPaint.setStyle(Paint.Style.FILL);
-        textPaint.setStrokeWidth(0f);
     }
 
     private void drawWifiIcon(Canvas canvas, float cx, float cy, float size,
@@ -840,7 +855,7 @@ public class CircularStatusView extends View {
         } else if (act == MotionEvent.ACTION_MOVE && !passedToShade) {
             float dx = Math.abs(ev.getRawX() - downRawX);
             float dy = Math.abs(ev.getRawY() - downRawY);
-            if (dy > touchSlop * 0.5f || dx > touchSlop) {
+            if (dy > touchSlop || dx > touchSlop) {
                 passedToShade = true;
                 cancelLongPress();
                 setPressed(false);

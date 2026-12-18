@@ -93,11 +93,14 @@ public class SettingsActivity extends Activity {
     private SeekBar innerGapSeekBar;
     private Button cellModeIconBtn;
     private Button cellModeGenBtn;
+    private Switch singleDataSimSwitch;
 
     private Switch lockscreenSwitch;
     private Switch qsHeaderSwitch;
 
     private TextView colorModeValue;
+    private Switch chargeColorSwitch;
+    private Switch powerSaveColorSwitch;
     private LinearLayout customColorBox;
     private View chargeSwatch;
     private View lowBattSwatch;
@@ -244,12 +247,15 @@ public class SettingsActivity extends Activity {
         config.showOnLockscreen = prefs.getBoolean(GestureConfig.KEY_SHOW_LOCKSCREEN, false);
         config.showOnQsHeader = prefs.getBoolean(GestureConfig.KEY_SHOW_QS_HEADER, false);
         config.colorMode = prefs.getString(GestureConfig.KEY_COLOR_MODE, GestureConfig.COLOR_MODE_MONET);
+        config.chargeColorEnabled = prefs.getBoolean(GestureConfig.KEY_CHARGE_COLOR_ENABLED, GestureConfig.DEFAULT_BATTERY_STATE_COLOR_ENABLED);
+        config.powerSaveColorEnabled = prefs.getBoolean(GestureConfig.KEY_POWER_SAVE_COLOR_ENABLED, GestureConfig.DEFAULT_BATTERY_STATE_COLOR_ENABLED);
         config.customChargeColor = prefs.getInt(GestureConfig.KEY_CUSTOM_CHARGE_COLOR, GestureConfig.DEFAULT_CUSTOM_CHARGE_COLOR);
         config.customLowBattColor = prefs.getInt(GestureConfig.KEY_CUSTOM_LOW_BATT_COLOR, GestureConfig.DEFAULT_CUSTOM_LOW_BATT_COLOR);
         config.customPowerSaveColor = prefs.getInt(GestureConfig.KEY_CUSTOM_POWER_SAVE_COLOR, GestureConfig.DEFAULT_CUSTOM_POWER_SAVE_COLOR);
         config.customVpnColor = prefs.getInt(GestureConfig.KEY_CUSTOM_VPN_COLOR, GestureConfig.DEFAULT_CUSTOM_VPN_COLOR);
         config.innerGapDp = GestureConfig.clampInnerGap(prefs.getInt(GestureConfig.KEY_INNER_GAP_DP, 0));
         config.cellDisplayMode = prefs.getString(GestureConfig.KEY_CELL_DISPLAY_MODE, GestureConfig.CELL_DISPLAY_ICON);
+        config.singleDataSim = prefs.getBoolean(GestureConfig.KEY_SINGLE_DATA_SIM, false);
         config.capsuleFillEnabled = prefs.getBoolean(GestureConfig.KEY_CAPSULE_FILL_ENABLED, false);
         config.capsuleFillColor = prefs.getInt(GestureConfig.KEY_CAPSULE_FILL_COLOR, GestureConfig.DEFAULT_CAPSULE_FILL_COLOR);
         config.capsuleFillAlpha = GestureConfig.clampFillAlpha(prefs.getInt(GestureConfig.KEY_CAPSULE_FILL_ALPHA, GestureConfig.DEFAULT_CAPSULE_FILL_ALPHA));
@@ -273,12 +279,15 @@ public class SettingsActivity extends Activity {
                 .putBoolean(GestureConfig.KEY_SHOW_LOCKSCREEN, config.showOnLockscreen)
                 .putBoolean(GestureConfig.KEY_SHOW_QS_HEADER, config.showOnQsHeader)
                 .putString(GestureConfig.KEY_COLOR_MODE, config.colorMode)
+                .putBoolean(GestureConfig.KEY_CHARGE_COLOR_ENABLED, config.chargeColorEnabled)
+                .putBoolean(GestureConfig.KEY_POWER_SAVE_COLOR_ENABLED, config.powerSaveColorEnabled)
                 .putInt(GestureConfig.KEY_CUSTOM_CHARGE_COLOR, config.customChargeColor)
                 .putInt(GestureConfig.KEY_CUSTOM_LOW_BATT_COLOR, config.customLowBattColor)
                 .putInt(GestureConfig.KEY_CUSTOM_POWER_SAVE_COLOR, config.customPowerSaveColor)
                 .putInt(GestureConfig.KEY_CUSTOM_VPN_COLOR, config.customVpnColor)
                 .putInt(GestureConfig.KEY_INNER_GAP_DP, config.innerGapDp)
                 .putString(GestureConfig.KEY_CELL_DISPLAY_MODE, config.cellDisplayMode)
+                .putBoolean(GestureConfig.KEY_SINGLE_DATA_SIM, config.singleDataSim)
                 .putBoolean(GestureConfig.KEY_CAPSULE_FILL_ENABLED, config.capsuleFillEnabled)
                 .putInt(GestureConfig.KEY_CAPSULE_FILL_COLOR, config.capsuleFillColor)
                 .putInt(GestureConfig.KEY_CAPSULE_FILL_ALPHA, config.capsuleFillAlpha)
@@ -512,6 +521,11 @@ public class SettingsActivity extends Activity {
         });
         cellBtnRow.addView(cellModeGenBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         visualCard.addView(cellBtnRow, cbrLp);
+        visualCard.addView(createDivider());
+        singleDataSimSwitch = addSwitchRow(visualCard, "仅显示上网卡信号", "双卡时只显示当前移动数据卡，胶囊上方用于电量进度", checked -> {
+            config.singleDataSim = checked;
+            saveAndBroadcast();
+        });
 
         root.addView(visualCard, cardLp());
 
@@ -535,23 +549,35 @@ public class SettingsActivity extends Activity {
         // 颜色自定义分组
         root.addView(createSectionHeader("颜色设置"), sectionLp());
         LinearLayout colorCard = createCard();
-        colorModeValue = addGestureRow(colorCard, "强调色模式", "可选莫奈取色、自定义颜色，或彻底关闭强调色（纯单色）", this::showColorModePicker);
+        colorModeValue = addGestureRow(colorCard, "强调色模式", "控制低电量与隧道网络强调色，充电和省电模式颜色独立设置", this::showColorModePicker);
+
+        colorCard.addView(createDivider());
+        chargeColorSwitch = addSwitchRow(colorCard, "充电强调色", "充电时电量线条变色，默认绿色，独立于强调色模式", checked -> {
+            config.chargeColorEnabled = checked;
+            saveAndBroadcast();
+        });
+        colorCard.addView(createDivider());
+        chargeSwatch = addColorRow(colorCard, "充电进度条颜色", () -> showColorPicker("充电进度条颜色", config.customChargeColor, c -> {
+            config.customChargeColor = c; saveAndBroadcast();
+        }));
+        colorCard.addView(createDivider());
+        powerSaveColorSwitch = addSwitchRow(colorCard, "省电模式强调色", "省电模式时电量线条变色，默认黄色，充电优先", checked -> {
+            config.powerSaveColorEnabled = checked;
+            saveAndBroadcast();
+        });
+
+        colorCard.addView(createDivider());
+        powerSaveSwatch = addColorRow(colorCard, "省电模式进度条颜色", () -> showColorPicker("省电模式进度条颜色", config.customPowerSaveColor, c -> {
+            config.customPowerSaveColor = c; saveAndBroadcast();
+        }));
 
         customColorBox = new LinearLayout(this);
         customColorBox.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams ccbLp = matchWrap();
         ccbLp.topMargin = dp(8);
         customColorBox.addView(createDivider());
-        chargeSwatch = addColorRow(customColorBox, "充电进度条颜色", () -> showColorPicker("充电进度条颜色", config.customChargeColor, c -> {
-            config.customChargeColor = c; saveAndBroadcast();
-        }));
-        customColorBox.addView(createDivider());
         lowBattSwatch = addColorRow(customColorBox, "低电量警告条颜色", () -> showColorPicker("低电量警告条颜色", config.customLowBattColor, c -> {
             config.customLowBattColor = c; saveAndBroadcast();
-        }));
-        customColorBox.addView(createDivider());
-        powerSaveSwatch = addColorRow(customColorBox, "省电模式进度条颜色", () -> showColorPicker("省电模式进度条颜色", config.customPowerSaveColor, c -> {
-            config.customPowerSaveColor = c; saveAndBroadcast();
         }));
         customColorBox.addView(createDivider());
         vpnSwatch = addColorRow(customColorBox, "隧道网络指示颜色", () -> showColorPicker("隧道网络指示颜色", config.customVpnColor, c -> {
@@ -670,7 +696,7 @@ public class SettingsActivity extends Activity {
         TextView infoText = new TextView(this);
         infoText.setText("• 样式与点阵：支持经典胶囊与开放圆环两种样式；5G 显示 5 颗点，4G 及其他显示 4 颗点；单卡单行点，双卡双行（上 SIM1 下 SIM2），无卡保留 4 颗暗点。\n"
                 + "• 网络图标：使用 Wi-Fi 时显示 Wi-Fi 图标，使用移动数据时切换为流量双箭头，均未连接时显示暗 Wi-Fi。\n"
-                + "• 电量条与颜色：支持跟随系统莫奈取色或自定义颜色；电量数字始终随背景黑白反色。\n"
+                + "• 电量条与颜色：充电与省电模式颜色独立设置；低电量颜色可跟随系统或自定义；电量数字始终随背景黑白反色。\n"
                 + "• 虚拟专用网络指示：在线时自动着色对应通道图标与信号点，并隐藏状态栏原生钥匙图标。\n"
                 + "• 若修改自定义功能后未立即生效，请点击页面右上角「重启 SystemUI」按钮。");
         infoText.setTextColor(colorTextSecondary);
@@ -721,12 +747,15 @@ public class SettingsActivity extends Activity {
                     config.showOnLockscreen = false;
                     config.showOnQsHeader = false;
                     config.colorMode = GestureConfig.COLOR_MODE_MONET;
+                    config.chargeColorEnabled = GestureConfig.DEFAULT_BATTERY_STATE_COLOR_ENABLED;
+                    config.powerSaveColorEnabled = GestureConfig.DEFAULT_BATTERY_STATE_COLOR_ENABLED;
                     config.customChargeColor = GestureConfig.DEFAULT_CUSTOM_CHARGE_COLOR;
                     config.customLowBattColor = GestureConfig.DEFAULT_CUSTOM_LOW_BATT_COLOR;
                     config.customPowerSaveColor = GestureConfig.DEFAULT_CUSTOM_POWER_SAVE_COLOR;
                     config.customVpnColor = GestureConfig.DEFAULT_CUSTOM_VPN_COLOR;
                     config.innerGapDp = 0;
                     config.cellDisplayMode = GestureConfig.CELL_DISPLAY_ICON;
+                    config.singleDataSim = false;
                     config.capsuleFillEnabled = false;
                     config.capsuleFillColor = GestureConfig.DEFAULT_CAPSULE_FILL_COLOR;
                     config.capsuleFillAlpha = GestureConfig.DEFAULT_CAPSULE_FILL_ALPHA;
@@ -822,7 +851,7 @@ public class SettingsActivity extends Activity {
     }
 
     private void showColorModePicker() {
-        String[] labels = new String[]{"跟随系统莫奈取色（推荐）", "自定义颜色", "关闭强调色（纯单色）"};
+        String[] labels = new String[]{"跟随系统莫奈取色（推荐）", "自定义颜色", "关闭其他强调色"};
         int cur = GestureConfig.COLOR_MODE_CUSTOM.equals(config.colorMode) ? 1
                 : (GestureConfig.COLOR_MODE_OFF.equals(config.colorMode) ? 2 : 0);
         new AlertDialog.Builder(this)
@@ -1270,13 +1299,16 @@ public class SettingsActivity extends Activity {
         cellModeGenBtn.setText(useGen ? "✓ 显示 4G / 5G" : "显示 4G / 5G");
         cellModeIconBtn.setAlpha(useGen ? 0.55f : 1.0f);
         cellModeGenBtn.setAlpha(useGen ? 1.0f : 0.55f);
+        singleDataSimSwitch.setChecked(config.singleDataSim);
 
         lockscreenSwitch.setChecked(config.showOnLockscreen);
         qsHeaderSwitch.setChecked(config.showOnQsHeader);
 
         boolean customCol = GestureConfig.COLOR_MODE_CUSTOM.equals(config.colorMode);
         boolean offCol = GestureConfig.COLOR_MODE_OFF.equals(config.colorMode);
-        colorModeValue.setText(customCol ? "自定义颜色" : (offCol ? "已关闭强调色（纯单色）" : "跟随系统莫奈取色"));
+        colorModeValue.setText(customCol ? "自定义颜色" : (offCol ? "已关闭其他强调色" : "跟随系统莫奈取色"));
+        chargeColorSwitch.setChecked(config.chargeColorEnabled);
+        powerSaveColorSwitch.setChecked(config.powerSaveColorEnabled);
         customColorBox.setVisibility(customCol ? View.VISIBLE : View.GONE);
         setSwatchColor(chargeSwatch, config.customChargeColor);
         capsuleFillSwitch.setChecked(config.capsuleFillEnabled);

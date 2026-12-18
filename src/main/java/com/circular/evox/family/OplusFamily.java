@@ -1,6 +1,8 @@
 package com.circular.evox.family;
 
+import android.graphics.Rect;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -15,7 +17,7 @@ import com.circular.evox.core.ViewMountHelper;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.Collections;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -100,7 +102,58 @@ public final class OplusFamily extends BaseViewFamily {
 
     @Override
     protected List<RomPatch> getPatches() {
-        return Collections.singletonList(new OplusSplitShadeHeaderPatch());
+        return Arrays.asList(new OplusSplitShadeHeaderPatch(), new OplusCapsuleTouchPatch());
+    }
+
+    /** 原生流体云胶囊有活动卡片时会覆盖整条状态栏的触摸区域。 */
+    private static final class OplusCapsuleTouchPatch implements RomPatch {
+        private static final String NATIVE_OVERLAY =
+                "com.oplus.systemui.statusbar.seeding.CapsulePluginContainer";
+
+        @Override
+        public String getName() {
+            return "OplusCapsuleTouchPatch";
+        }
+
+        @Override
+        public boolean matches(ClassLoader cl) {
+            return HookBridge.findClassIfExists(NATIVE_OVERLAY, cl) != null;
+        }
+
+        @Override
+        public void apply(ClassLoader cl, HookContext ctx) {
+            Class<?> overlayClass = HookBridge.findClassIfExists(NATIVE_OVERLAY, cl);
+            if (overlayClass == null) return;
+
+            // 该容器继承 ViewGroup 的事件分发方法，没有自己的 override。
+            // 只在它收到新手势且命中同一窗口内的可见桌面胶囊时放行，
+            // 让原生 ViewGroup 将事件交给下层正常的状态栏视图。
+            HookBridge.hookAllMethods(ViewGroup.class, "dispatchTouchEvent", new HookBridge.HookCallback() {
+                private final Rect visibleBounds = new Rect();
+                private final int[] rootLocation = new int[2];
+
+                @Override
+                protected void before(HookBridge.HookParam cb) {
+                    if (!overlayClass.isInstance(cb.thisObject) || cb.args.length != 1
+                            || !(cb.args[0] instanceof MotionEvent)) return;
+                    MotionEvent event = (MotionEvent) cb.args[0];
+                    if (event.getActionMasked() != MotionEvent.ACTION_DOWN) return;
+                    View root = ((View) cb.thisObject).getRootView();
+                    root.getLocationOnScreen(rootLocation);
+                    int x = Math.round(event.getRawX()) - rootLocation[0];
+                    int y = Math.round(event.getRawY()) - rootLocation[1];
+                    for (CircularStatusView view : ctx.viewManager.getActiveViewsSnapshot()) {
+                        if (!CapsuleViewManager.HOME_VIEW_TAG.equals(view.getTag()) || !view.hasGestureActive
+                                || !view.isShown() || !view.isEnabled() || view.getAlpha() <= 0f
+                                || view.getRootView() != root) continue;
+                        if (view.getGlobalVisibleRect(visibleBounds) && visibleBounds.contains(x, y)) {
+                            cb.returnAndSkip(false);
+                            return;
+                        }
+                    }
+                }
+            });
+        }
     }
 
     /**

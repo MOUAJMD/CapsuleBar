@@ -207,12 +207,15 @@ public final class CapsuleViewManager {
                 .putBoolean(GestureConfig.KEY_SHOW_LOCKSCREEN, config.showOnLockscreen)
                 .putBoolean(GestureConfig.KEY_SHOW_QS_HEADER, config.showOnQsHeader)
                 .putString(GestureConfig.KEY_COLOR_MODE, config.colorMode)
+                .putBoolean(GestureConfig.KEY_CHARGE_COLOR_ENABLED, config.chargeColorEnabled)
+                .putBoolean(GestureConfig.KEY_POWER_SAVE_COLOR_ENABLED, config.powerSaveColorEnabled)
                 .putInt(GestureConfig.KEY_CUSTOM_CHARGE_COLOR, config.customChargeColor)
                 .putInt(GestureConfig.KEY_CUSTOM_LOW_BATT_COLOR, config.customLowBattColor)
                 .putInt(GestureConfig.KEY_CUSTOM_POWER_SAVE_COLOR, config.customPowerSaveColor)
                 .putInt(GestureConfig.KEY_CUSTOM_VPN_COLOR, config.customVpnColor)
                 .putInt(GestureConfig.KEY_INNER_GAP_DP, config.innerGapDp)
                 .putString(GestureConfig.KEY_CELL_DISPLAY_MODE, config.cellDisplayMode)
+                .putBoolean(GestureConfig.KEY_SINGLE_DATA_SIM, config.singleDataSim)
                 .putBoolean(GestureConfig.KEY_CAPSULE_FILL_ENABLED, config.capsuleFillEnabled)
                 .putInt(GestureConfig.KEY_CAPSULE_FILL_COLOR, config.capsuleFillColor)
                 .putInt(GestureConfig.KEY_CAPSULE_FILL_ALPHA, config.capsuleFillAlpha)
@@ -265,12 +268,15 @@ public final class CapsuleViewManager {
         config.showOnLockscreen = sp.getBoolean(GestureConfig.KEY_SHOW_LOCKSCREEN, false);
         config.showOnQsHeader = sp.getBoolean(GestureConfig.KEY_SHOW_QS_HEADER, false);
         config.colorMode = sp.getString(GestureConfig.KEY_COLOR_MODE, GestureConfig.COLOR_MODE_MONET);
+        config.chargeColorEnabled = sp.getBoolean(GestureConfig.KEY_CHARGE_COLOR_ENABLED, GestureConfig.DEFAULT_BATTERY_STATE_COLOR_ENABLED);
+        config.powerSaveColorEnabled = sp.getBoolean(GestureConfig.KEY_POWER_SAVE_COLOR_ENABLED, GestureConfig.DEFAULT_BATTERY_STATE_COLOR_ENABLED);
         config.customChargeColor = sp.getInt(GestureConfig.KEY_CUSTOM_CHARGE_COLOR, GestureConfig.DEFAULT_CUSTOM_CHARGE_COLOR);
         config.customLowBattColor = sp.getInt(GestureConfig.KEY_CUSTOM_LOW_BATT_COLOR, GestureConfig.DEFAULT_CUSTOM_LOW_BATT_COLOR);
         config.customPowerSaveColor = sp.getInt(GestureConfig.KEY_CUSTOM_POWER_SAVE_COLOR, GestureConfig.DEFAULT_CUSTOM_POWER_SAVE_COLOR);
         config.customVpnColor = sp.getInt(GestureConfig.KEY_CUSTOM_VPN_COLOR, GestureConfig.DEFAULT_CUSTOM_VPN_COLOR);
         config.innerGapDp = GestureConfig.clampInnerGap(sp.getInt(GestureConfig.KEY_INNER_GAP_DP, 0));
         config.cellDisplayMode = sp.getString(GestureConfig.KEY_CELL_DISPLAY_MODE, GestureConfig.CELL_DISPLAY_ICON);
+        config.singleDataSim = sp.getBoolean(GestureConfig.KEY_SINGLE_DATA_SIM, false);
         config.capsuleFillEnabled = sp.getBoolean(GestureConfig.KEY_CAPSULE_FILL_ENABLED, false);
         config.capsuleFillColor = sp.getInt(GestureConfig.KEY_CAPSULE_FILL_COLOR, GestureConfig.DEFAULT_CAPSULE_FILL_COLOR);
         config.capsuleFillAlpha = GestureConfig.clampFillAlpha(

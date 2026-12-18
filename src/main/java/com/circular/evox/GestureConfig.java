@@ -37,12 +37,15 @@ public final class GestureConfig {
     public static final String KEY_SHOW_LOCKSCREEN = "show_lockscreen";
     public static final String KEY_SHOW_QS_HEADER = "show_qs_header";
     public static final String KEY_COLOR_MODE = "color_mode";
+    public static final String KEY_CHARGE_COLOR_ENABLED = "charge_color_enabled";
+    public static final String KEY_POWER_SAVE_COLOR_ENABLED = "power_save_color_enabled";
     public static final String KEY_CUSTOM_CHARGE_COLOR = "custom_charge_color";
     public static final String KEY_CUSTOM_LOW_BATT_COLOR = "custom_low_batt_color";
     public static final String KEY_CUSTOM_POWER_SAVE_COLOR = "custom_power_save_color";
     public static final String KEY_CUSTOM_VPN_COLOR = "custom_vpn_color";
     public static final String KEY_INNER_GAP_DP = "inner_gap_dp";
     public static final String KEY_CELL_DISPLAY_MODE = "cell_display_mode";
+    public static final String KEY_SINGLE_DATA_SIM = "single_data_sim";
     public static final String KEY_CAPSULE_FILL_ENABLED = "capsule_fill_enabled";
     public static final String KEY_CAPSULE_FILL_COLOR = "capsule_fill_color";
     public static final String KEY_CAPSULE_FILL_ALPHA = "capsule_fill_alpha";
@@ -62,8 +65,10 @@ public final class GestureConfig {
 
     public static final int DEFAULT_CAPSULE_FILL_ALPHA = 30;
 
+    public static final boolean DEFAULT_BATTERY_STATE_COLOR_ENABLED = true;
+
     // 默认自定义色值
-    public static final int DEFAULT_CUSTOM_CHARGE_COLOR = Color.parseColor("#60A5FA");
+    public static final int DEFAULT_CUSTOM_CHARGE_COLOR = Color.parseColor("#34D399");
     public static final int DEFAULT_CUSTOM_LOW_BATT_COLOR = Color.parseColor("#FF897D");
     public static final int DEFAULT_CUSTOM_POWER_SAVE_COLOR = Color.parseColor("#FDD663");
     public static final int DEFAULT_CUSTOM_VPN_COLOR = Color.parseColor("#4285F4");
@@ -146,6 +151,8 @@ public final class GestureConfig {
     public boolean showOnQsHeader = false;
 
     public String colorMode = COLOR_MODE_MONET;
+    public boolean chargeColorEnabled = DEFAULT_BATTERY_STATE_COLOR_ENABLED;
+    public boolean powerSaveColorEnabled = DEFAULT_BATTERY_STATE_COLOR_ENABLED;
     public int customChargeColor = DEFAULT_CUSTOM_CHARGE_COLOR;
     public int customLowBattColor = DEFAULT_CUSTOM_LOW_BATT_COLOR;
     public int customPowerSaveColor = DEFAULT_CUSTOM_POWER_SAVE_COLOR;
@@ -153,6 +160,7 @@ public final class GestureConfig {
 
     public int innerGapDp = 0;
     public String cellDisplayMode = CELL_DISPLAY_ICON;
+    public boolean singleDataSim = false;
     public boolean capsuleFillEnabled = false;
     public int capsuleFillColor = DEFAULT_CAPSULE_FILL_COLOR;
     public int capsuleFillAlpha = DEFAULT_CAPSULE_FILL_ALPHA;
@@ -196,12 +204,15 @@ public final class GestureConfig {
         if (intent.hasExtra(KEY_SHOW_LOCKSCREEN)) showOnLockscreen = intent.getBooleanExtra(KEY_SHOW_LOCKSCREEN, false);
         if (intent.hasExtra(KEY_SHOW_QS_HEADER)) showOnQsHeader = intent.getBooleanExtra(KEY_SHOW_QS_HEADER, false);
         if (intent.hasExtra(KEY_COLOR_MODE)) colorMode = nonNull(intent.getStringExtra(KEY_COLOR_MODE), COLOR_MODE_MONET);
+        if (intent.hasExtra(KEY_CHARGE_COLOR_ENABLED)) chargeColorEnabled = intent.getBooleanExtra(KEY_CHARGE_COLOR_ENABLED, DEFAULT_BATTERY_STATE_COLOR_ENABLED);
+        if (intent.hasExtra(KEY_POWER_SAVE_COLOR_ENABLED)) powerSaveColorEnabled = intent.getBooleanExtra(KEY_POWER_SAVE_COLOR_ENABLED, DEFAULT_BATTERY_STATE_COLOR_ENABLED);
         if (intent.hasExtra(KEY_CUSTOM_CHARGE_COLOR)) customChargeColor = intent.getIntExtra(KEY_CUSTOM_CHARGE_COLOR, DEFAULT_CUSTOM_CHARGE_COLOR);
         if (intent.hasExtra(KEY_CUSTOM_LOW_BATT_COLOR)) customLowBattColor = intent.getIntExtra(KEY_CUSTOM_LOW_BATT_COLOR, DEFAULT_CUSTOM_LOW_BATT_COLOR);
         if (intent.hasExtra(KEY_CUSTOM_POWER_SAVE_COLOR)) customPowerSaveColor = intent.getIntExtra(KEY_CUSTOM_POWER_SAVE_COLOR, DEFAULT_CUSTOM_POWER_SAVE_COLOR);
         if (intent.hasExtra(KEY_CUSTOM_VPN_COLOR)) customVpnColor = intent.getIntExtra(KEY_CUSTOM_VPN_COLOR, DEFAULT_CUSTOM_VPN_COLOR);
         if (intent.hasExtra(KEY_INNER_GAP_DP)) innerGapDp = clampInnerGap(intent.getIntExtra(KEY_INNER_GAP_DP, 0));
         if (intent.hasExtra(KEY_CELL_DISPLAY_MODE)) cellDisplayMode = nonNull(intent.getStringExtra(KEY_CELL_DISPLAY_MODE), CELL_DISPLAY_ICON);
+        if (intent.hasExtra(KEY_SINGLE_DATA_SIM)) singleDataSim = intent.getBooleanExtra(KEY_SINGLE_DATA_SIM, false);
         if (intent.hasExtra(KEY_CAPSULE_FILL_ENABLED)) capsuleFillEnabled = intent.getBooleanExtra(KEY_CAPSULE_FILL_ENABLED, false);
         if (intent.hasExtra(KEY_CAPSULE_FILL_COLOR)) capsuleFillColor = intent.getIntExtra(KEY_CAPSULE_FILL_COLOR, DEFAULT_CAPSULE_FILL_COLOR);
         if (intent.hasExtra(KEY_CAPSULE_FILL_ALPHA)) capsuleFillAlpha = clampFillAlpha(intent.getIntExtra(KEY_CAPSULE_FILL_ALPHA, DEFAULT_CAPSULE_FILL_ALPHA));
@@ -225,12 +236,15 @@ public final class GestureConfig {
         intent.putExtra(KEY_SHOW_LOCKSCREEN, showOnLockscreen);
         intent.putExtra(KEY_SHOW_QS_HEADER, showOnQsHeader);
         intent.putExtra(KEY_COLOR_MODE, colorMode);
+        intent.putExtra(KEY_CHARGE_COLOR_ENABLED, chargeColorEnabled);
+        intent.putExtra(KEY_POWER_SAVE_COLOR_ENABLED, powerSaveColorEnabled);
         intent.putExtra(KEY_CUSTOM_CHARGE_COLOR, customChargeColor);
         intent.putExtra(KEY_CUSTOM_LOW_BATT_COLOR, customLowBattColor);
         intent.putExtra(KEY_CUSTOM_POWER_SAVE_COLOR, customPowerSaveColor);
         intent.putExtra(KEY_CUSTOM_VPN_COLOR, customVpnColor);
         intent.putExtra(KEY_INNER_GAP_DP, clampInnerGap(innerGapDp));
         intent.putExtra(KEY_CELL_DISPLAY_MODE, cellDisplayMode);
+        intent.putExtra(KEY_SINGLE_DATA_SIM, singleDataSim);
         intent.putExtra(KEY_CAPSULE_FILL_ENABLED, capsuleFillEnabled);
         intent.putExtra(KEY_CAPSULE_FILL_COLOR, capsuleFillColor);
         intent.putExtra(KEY_CAPSULE_FILL_ALPHA, clampFillAlpha(capsuleFillAlpha));
