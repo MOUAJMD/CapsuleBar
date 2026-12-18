@@ -93,6 +93,7 @@ public class SettingsActivity extends Activity {
     private SeekBar innerGapSeekBar;
     private Button cellModeIconBtn;
     private Button cellModeGenBtn;
+    private Switch singleDataSimSwitch;
 
     private Switch lockscreenSwitch;
     private Switch qsHeaderSwitch;
@@ -254,6 +255,7 @@ public class SettingsActivity extends Activity {
         config.customVpnColor = prefs.getInt(GestureConfig.KEY_CUSTOM_VPN_COLOR, GestureConfig.DEFAULT_CUSTOM_VPN_COLOR);
         config.innerGapDp = GestureConfig.clampInnerGap(prefs.getInt(GestureConfig.KEY_INNER_GAP_DP, 0));
         config.cellDisplayMode = prefs.getString(GestureConfig.KEY_CELL_DISPLAY_MODE, GestureConfig.CELL_DISPLAY_ICON);
+        config.singleDataSim = prefs.getBoolean(GestureConfig.KEY_SINGLE_DATA_SIM, false);
         config.capsuleFillEnabled = prefs.getBoolean(GestureConfig.KEY_CAPSULE_FILL_ENABLED, false);
         config.capsuleFillColor = prefs.getInt(GestureConfig.KEY_CAPSULE_FILL_COLOR, GestureConfig.DEFAULT_CAPSULE_FILL_COLOR);
         config.capsuleFillAlpha = GestureConfig.clampFillAlpha(prefs.getInt(GestureConfig.KEY_CAPSULE_FILL_ALPHA, GestureConfig.DEFAULT_CAPSULE_FILL_ALPHA));
@@ -285,6 +287,7 @@ public class SettingsActivity extends Activity {
                 .putInt(GestureConfig.KEY_CUSTOM_VPN_COLOR, config.customVpnColor)
                 .putInt(GestureConfig.KEY_INNER_GAP_DP, config.innerGapDp)
                 .putString(GestureConfig.KEY_CELL_DISPLAY_MODE, config.cellDisplayMode)
+                .putBoolean(GestureConfig.KEY_SINGLE_DATA_SIM, config.singleDataSim)
                 .putBoolean(GestureConfig.KEY_CAPSULE_FILL_ENABLED, config.capsuleFillEnabled)
                 .putInt(GestureConfig.KEY_CAPSULE_FILL_COLOR, config.capsuleFillColor)
                 .putInt(GestureConfig.KEY_CAPSULE_FILL_ALPHA, config.capsuleFillAlpha)
@@ -518,6 +521,11 @@ public class SettingsActivity extends Activity {
         });
         cellBtnRow.addView(cellModeGenBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         visualCard.addView(cellBtnRow, cbrLp);
+        visualCard.addView(createDivider());
+        singleDataSimSwitch = addSwitchRow(visualCard, "仅显示上网卡信号", "双卡时只显示当前移动数据卡，胶囊上方用于电量进度", checked -> {
+            config.singleDataSim = checked;
+            saveAndBroadcast();
+        });
 
         root.addView(visualCard, cardLp());
 
@@ -747,6 +755,7 @@ public class SettingsActivity extends Activity {
                     config.customVpnColor = GestureConfig.DEFAULT_CUSTOM_VPN_COLOR;
                     config.innerGapDp = 0;
                     config.cellDisplayMode = GestureConfig.CELL_DISPLAY_ICON;
+                    config.singleDataSim = false;
                     config.capsuleFillEnabled = false;
                     config.capsuleFillColor = GestureConfig.DEFAULT_CAPSULE_FILL_COLOR;
                     config.capsuleFillAlpha = GestureConfig.DEFAULT_CAPSULE_FILL_ALPHA;
@@ -1290,6 +1299,7 @@ public class SettingsActivity extends Activity {
         cellModeGenBtn.setText(useGen ? "✓ 显示 4G / 5G" : "显示 4G / 5G");
         cellModeIconBtn.setAlpha(useGen ? 0.55f : 1.0f);
         cellModeGenBtn.setAlpha(useGen ? 1.0f : 0.55f);
+        singleDataSimSwitch.setChecked(config.singleDataSim);
 
         lockscreenSwitch.setChecked(config.showOnLockscreen);
         qsHeaderSwitch.setChecked(config.showOnQsHeader);

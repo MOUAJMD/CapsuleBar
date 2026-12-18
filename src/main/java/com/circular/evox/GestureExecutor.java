@@ -110,41 +110,39 @@ public final class GestureExecutor {
         TelephonyManager tm = (TelephonyManager) context.getSystemService(Context.TELEPHONY_SERVICE);
         if (tm == null) return "无法访问移动网络服务";
 
-        try {
-            Method getDef = SubscriptionManager.class.getMethod("getDefaultDataSubscriptionId");
-            int subId = (Integer) getDef.invoke(null);
-            if (subId > 0) {
-                tm = tm.createForSubscriptionId(subId);
-            }
-        } catch (Throwable ignored) {}
+        int subId = SubscriptionManager.getDefaultDataSubscriptionId();
+        if (!SubscriptionManager.isValidSubscriptionId(subId)) {
+            return "未找到默认上网卡";
+        }
+        tm = tm.createForSubscriptionId(subId);
 
-        boolean enabled = false;
+        // 移动数据开关对应用户设置。避免把运营商、策略等限制当成用户关闭，
+        // 也避免双卡时读取不区分订阅的全局 mobile_data 值。
+        boolean enabled;
         try {
-            enabled = (Boolean) TelephonyManager.class.getMethod("isDataEnabled").invoke(tm);
+            enabled = tm.isDataEnabledForReason(TelephonyManager.DATA_ENABLED_REASON_USER);
         } catch (Throwable t) {
             try {
-                enabled = Settings.Global.getInt(context.getContentResolver(), "mobile_data", 0) != 0;
-            } catch (Throwable ignored) {}
+                enabled = tm.isDataEnabled();
+            } catch (Throwable readFailure) {
+                HookBridge.log("CapsuleBar mobile_data read failed subId=" + subId + ": " + readFailure);
+                return "无法读取移动数据开关状态";
+            }
         }
 
         boolean target = !enabled;
-        boolean ok = false;
         try {
-            Method m = TelephonyManager.class.getMethod("setDataEnabledForReason", int.class, boolean.class);
-            m.invoke(tm, 0, target);
-            ok = true;
-        } catch (Throwable ignored) {}
-
-        if (!ok) {
+            tm.setDataEnabledForReason(TelephonyManager.DATA_ENABLED_REASON_USER, target);
+        } catch (Throwable writeFailure) {
+            HookBridge.log("CapsuleBar mobile_data set reason failed subId=" + subId + ": " + writeFailure);
             try {
-                Method m = TelephonyManager.class.getMethod("setDataEnabled", boolean.class);
-                m.invoke(tm, target);
-                ok = true;
-            } catch (Throwable t) {
-                HookBridge.log("CapsuleBar mobile_data fail: " + t);
+                tm.setDataEnabled(target);
+            } catch (Throwable fallbackFailure) {
+                HookBridge.log("CapsuleBar mobile_data fail subId=" + subId + ": " + fallbackFailure);
+                return "切换移动数据失败";
             }
         }
-        return ok ? (target ? "移动数据已开启" : "移动数据已关闭") : "切换移动数据失败";
+        return target ? "已请求开启移动数据" : "已请求关闭移动数据";
     }
 
     private static String togglePowerSave(Context context) {

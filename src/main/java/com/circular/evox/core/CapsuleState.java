@@ -30,6 +30,10 @@ import com.circular.evox.HookBridge;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 import java.util.List;
 
 /**
@@ -59,6 +63,7 @@ public final class CapsuleState {
     private volatile String snapSim1NetGen = "4G";
     private volatile String snapSim2NetGen = "4G";
     private volatile int snapDataSlot = -1;
+    private ActiveDataCallback activeDataCallback;
 
     public void attachViewManager(CapsuleViewManager vm) {
         this.viewManager = vm;
@@ -110,16 +115,29 @@ public final class CapsuleState {
     }
 
     private int resolveGlobalDataSlot() {
+        int slot = SubscriptionManager.INVALID_SIM_SLOT_INDEX;
         try {
-            int defSub = SubscriptionManager.getDefaultDataSubscriptionId();
-            if (defSub != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
-                int slot = SubscriptionManager.getSlotIndex(defSub);
-                if (slot == 0 || slot == 1) return slot;
-            }
+            int activeSub = SubscriptionManager.getActiveDataSubscriptionId();
+            slot = SubscriptionManager.getSlotIndex(activeSub);
         } catch (Throwable ignored) {}
+        if (slot == 0 || slot == 1) return slot;
+        try {
+            slot = SubscriptionManager.getSlotIndex(SubscriptionManager.getDefaultDataSubscriptionId());
+        } catch (Throwable ignored) {}
+        if (slot == 0 || slot == 1) return slot;
         if (snapSim1Level >= 0 && snapSim2Level < 0) return 0;
         if (snapSim2Level >= 0 && snapSim1Level < 0) return 1;
-        return 0;
+        return -1;
+    }
+
+    private final class ActiveDataCallback extends TelephonyCallback
+            implements TelephonyCallback.ActiveDataSubscriptionIdListener {
+        @Override
+        public void onActiveDataSubscriptionIdChanged(int subId) {
+            int slot = SubscriptionManager.getSlotIndex(subId);
+            snapDataSlot = (slot == 0 || slot == 1) ? slot : resolveGlobalDataSlot();
+            syncSnapshotToAllActiveViews();
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -167,62 +185,108 @@ public final class CapsuleState {
             // 2. 独立监听 Wi-Fi 与移动数据
             ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
             WifiManager wm = (WifiManager) context.getSystemService(Context.WIFI_SERVICE);
-            final boolean[] wifiUp = {false};
-            final int[] wifiLvl = {4};
-            final boolean[] cellUp = {false};
+            // 网络切换期间可能同时存在多个网络；按 Network 分别记录，避免旧网络的
+            // onLost 清空新网络的状态。所有这些回调都在主线程串行处理。
+            final Map<Network, Integer> wifiNetworks = new HashMap<>();
+            final Set<Network> cellNetworks = new HashSet<>();
+            final Network[] defaultNetwork = {null};
+            final NetworkCapabilities[] defaultCaps = {null};
 
             final Runnable applyNetIcon = () -> {
-                boolean onWifi = wifiUp[0];
-                boolean onCell = !onWifi && cellUp[0];
-                int lvl = onWifi ? Math.max(1, wifiLvl[0]) : 0;
+                NetworkCapabilities caps = defaultCaps[0];
+                boolean onWifi = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+                boolean onCell = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR);
+                if (!onWifi && !onCell) {
+                    onWifi = !wifiNetworks.isEmpty();
+                    onCell = !cellNetworks.isEmpty();
+                }
+                int level = 0;
+                if (onWifi) {
+                    Integer defaultLevel = wifiNetworks.get(defaultNetwork[0]);
+                    if (defaultLevel != null) {
+                        level = defaultLevel;
+                    } else {
+                        for (int networkLevel : wifiNetworks.values()) level = Math.max(level, networkLevel);
+                        if (wifiNetworks.isEmpty()) level = 4;
+                    }
+                }
                 snapWifiConn = onWifi;
-                snapCellActive = onCell;
-                snapWifiLevel = lvl;
+                snapCellActive = !onWifi && onCell;
+                snapWifiLevel = level;
+                snapDataSlot = resolveGlobalDataSlot();
                 syncSnapshotToAllActiveViews();
             };
 
             NetworkRequest wifiReq = new NetworkRequest.Builder()
-                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build();
-            cm.registerNetworkCallback(wifiReq, new ConnectivityManager.NetworkCallback() {
-                @Override
-                public void onAvailable(Network network) {
-                    wifiUp[0] = true;
-                    applyNetIcon.run();
-                }
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build();
+            try {
+                cm.registerNetworkCallback(wifiReq, new ConnectivityManager.NetworkCallback() {
+                    @Override
+                    public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                        int rssi = caps.getSignalStrength();
+                        int level = (rssi != SignalStrength.INVALID && wm != null) ? wm.calculateSignalLevel(rssi) : 4;
+                        wifiNetworks.put(network, Math.max(1, level));
+                        applyNetIcon.run();
+                    }
 
-                @Override
-                public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
-                    wifiUp[0] = true;
-                    int rssi = caps.getSignalStrength();
-                    wifiLvl[0] = (rssi != SignalStrength.INVALID && wm != null) ? wm.calculateSignalLevel(rssi) : 4;
-                    applyNetIcon.run();
-                }
-
-                @Override
-                public void onLost(Network network) {
-                    wifiUp[0] = false;
-                    wifiLvl[0] = 0;
-                    applyNetIcon.run();
-                }
-            });
+                    @Override
+                    public void onLost(Network network) {
+                        wifiNetworks.remove(network);
+                        applyNetIcon.run();
+                    }
+                }, mainHandler);
+            } catch (Throwable t) {
+                HookBridge.log("CapsuleBar Wi-Fi listener failed: " + t);
+            }
 
             NetworkRequest cellReq = new NetworkRequest.Builder()
                     .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
                     .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build();
-            cm.registerNetworkCallback(cellReq, new ConnectivityManager.NetworkCallback() {
-                @Override
-                public void onAvailable(Network network) {
-                    cellUp[0] = true;
-                    snapDataSlot = resolveGlobalDataSlot();
-                    applyNetIcon.run();
-                }
+            try {
+                cm.registerNetworkCallback(cellReq, new ConnectivityManager.NetworkCallback() {
+                    @Override
+                    public void onAvailable(Network network) {
+                        cellNetworks.add(network);
+                        applyNetIcon.run();
+                    }
 
-                @Override
-                public void onLost(Network network) {
-                    cellUp[0] = false;
-                    applyNetIcon.run();
-                }
-            });
+                    @Override
+                    public void onLost(Network network) {
+                        cellNetworks.remove(network);
+                        applyNetIcon.run();
+                    }
+                }, mainHandler);
+            } catch (Throwable t) {
+                HookBridge.log("CapsuleBar cellular listener failed: " + t);
+            }
+
+            try {
+                cm.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
+                    @Override
+                    public void onAvailable(Network network) {
+                        defaultNetwork[0] = network;
+                        defaultCaps[0] = null;
+                    }
+
+                    @Override
+                    public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                        if (!network.equals(defaultNetwork[0])) return;
+                        defaultCaps[0] = caps;
+                        applyNetIcon.run();
+                    }
+
+                    @Override
+                    public void onLost(Network network) {
+                        if (!network.equals(defaultNetwork[0])) return;
+                        defaultNetwork[0] = null;
+                        defaultCaps[0] = null;
+                        applyNetIcon.run();
+                    }
+                }, mainHandler);
+            } catch (Throwable t) {
+                HookBridge.log("CapsuleBar default network listener failed: " + t);
+            }
 
             // 3. 隧道网络状态探测
             final boolean[] mUp = {false}, mWifi = {false}, mCell = {false};
@@ -322,6 +386,15 @@ public final class CapsuleState {
             // 4. 动态 SIM 卡与实时信号/制式追踪（全局单实例）
             SubscriptionManager sm = (SubscriptionManager) context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE);
             TelephonyManager tm = (TelephonyManager) context.getSystemService(Context.TELEPHONY_SERVICE);
+            snapDataSlot = resolveGlobalDataSlot();
+            if (tm != null) {
+                try {
+                    activeDataCallback = new ActiveDataCallback();
+                    tm.registerTelephonyCallback(context.getMainExecutor(), activeDataCallback);
+                } catch (Throwable t) {
+                    HookBridge.log("CapsuleBar active data subscription listener failed: " + t);
+                }
+            }
             SignalTracker tracker = new SignalTracker(context, sm, tm);
             tracker.register();
         } catch (Throwable t) {
@@ -408,6 +481,7 @@ public final class CapsuleState {
             IntentFilter filter = new IntentFilter();
             filter.addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED);
             filter.addAction("android.intent.action.SIM_STATE_CHANGED");
+            filter.addAction("android.intent.action.ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED");
             context.registerReceiver(new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context ctx, Intent intent) {
@@ -436,6 +510,7 @@ public final class CapsuleState {
             }
 
             if (subs == null || subs.isEmpty()) {
+                snapDataSlot = -1;
                 snapSim1Level = -1;
                 snapSim2Level = -1;
                 snapSim1Is5G = false;
@@ -454,6 +529,7 @@ public final class CapsuleState {
             }
             snapSim1Level = hasSlot0 ? 0 : -1;
             snapSim2Level = hasSlot1 ? 0 : -1;
+            snapDataSlot = resolveGlobalDataSlot();
             if (!hasSlot0) { snapSim1Is5G = false; snapSim1Roam = false; }
             if (!hasSlot1) { snapSim2Is5G = false; snapSim2Roam = false; }
             syncSnapshotToAllActiveViews();

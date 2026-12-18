@@ -45,6 +45,7 @@ public final class GestureConfig {
     public static final String KEY_CUSTOM_VPN_COLOR = "custom_vpn_color";
     public static final String KEY_INNER_GAP_DP = "inner_gap_dp";
     public static final String KEY_CELL_DISPLAY_MODE = "cell_display_mode";
+    public static final String KEY_SINGLE_DATA_SIM = "single_data_sim";
     public static final String KEY_CAPSULE_FILL_ENABLED = "capsule_fill_enabled";
     public static final String KEY_CAPSULE_FILL_COLOR = "capsule_fill_color";
     public static final String KEY_CAPSULE_FILL_ALPHA = "capsule_fill_alpha";
@@ -159,6 +160,7 @@ public final class GestureConfig {
 
     public int innerGapDp = 0;
     public String cellDisplayMode = CELL_DISPLAY_ICON;
+    public boolean singleDataSim = false;
     public boolean capsuleFillEnabled = false;
     public int capsuleFillColor = DEFAULT_CAPSULE_FILL_COLOR;
     public int capsuleFillAlpha = DEFAULT_CAPSULE_FILL_ALPHA;
@@ -210,6 +212,7 @@ public final class GestureConfig {
         if (intent.hasExtra(KEY_CUSTOM_VPN_COLOR)) customVpnColor = intent.getIntExtra(KEY_CUSTOM_VPN_COLOR, DEFAULT_CUSTOM_VPN_COLOR);
         if (intent.hasExtra(KEY_INNER_GAP_DP)) innerGapDp = clampInnerGap(intent.getIntExtra(KEY_INNER_GAP_DP, 0));
         if (intent.hasExtra(KEY_CELL_DISPLAY_MODE)) cellDisplayMode = nonNull(intent.getStringExtra(KEY_CELL_DISPLAY_MODE), CELL_DISPLAY_ICON);
+        if (intent.hasExtra(KEY_SINGLE_DATA_SIM)) singleDataSim = intent.getBooleanExtra(KEY_SINGLE_DATA_SIM, false);
         if (intent.hasExtra(KEY_CAPSULE_FILL_ENABLED)) capsuleFillEnabled = intent.getBooleanExtra(KEY_CAPSULE_FILL_ENABLED, false);
         if (intent.hasExtra(KEY_CAPSULE_FILL_COLOR)) capsuleFillColor = intent.getIntExtra(KEY_CAPSULE_FILL_COLOR, DEFAULT_CAPSULE_FILL_COLOR);
         if (intent.hasExtra(KEY_CAPSULE_FILL_ALPHA)) capsuleFillAlpha = clampFillAlpha(intent.getIntExtra(KEY_CAPSULE_FILL_ALPHA, DEFAULT_CAPSULE_FILL_ALPHA));
@@ -241,6 +244,7 @@ public final class GestureConfig {
         intent.putExtra(KEY_CUSTOM_VPN_COLOR, customVpnColor);
         intent.putExtra(KEY_INNER_GAP_DP, clampInnerGap(innerGapDp));
         intent.putExtra(KEY_CELL_DISPLAY_MODE, cellDisplayMode);
+        intent.putExtra(KEY_SINGLE_DATA_SIM, singleDataSim);
         intent.putExtra(KEY_CAPSULE_FILL_ENABLED, capsuleFillEnabled);
         intent.putExtra(KEY_CAPSULE_FILL_COLOR, capsuleFillColor);
         intent.putExtra(KEY_CAPSULE_FILL_ALPHA, clampFillAlpha(capsuleFillAlpha));

@@ -215,6 +215,7 @@ public final class CapsuleViewManager {
                 .putInt(GestureConfig.KEY_CUSTOM_VPN_COLOR, config.customVpnColor)
                 .putInt(GestureConfig.KEY_INNER_GAP_DP, config.innerGapDp)
                 .putString(GestureConfig.KEY_CELL_DISPLAY_MODE, config.cellDisplayMode)
+                .putBoolean(GestureConfig.KEY_SINGLE_DATA_SIM, config.singleDataSim)
                 .putBoolean(GestureConfig.KEY_CAPSULE_FILL_ENABLED, config.capsuleFillEnabled)
                 .putInt(GestureConfig.KEY_CAPSULE_FILL_COLOR, config.capsuleFillColor)
                 .putInt(GestureConfig.KEY_CAPSULE_FILL_ALPHA, config.capsuleFillAlpha)
@@ -275,6 +276,7 @@ public final class CapsuleViewManager {
         config.customVpnColor = sp.getInt(GestureConfig.KEY_CUSTOM_VPN_COLOR, GestureConfig.DEFAULT_CUSTOM_VPN_COLOR);
         config.innerGapDp = GestureConfig.clampInnerGap(sp.getInt(GestureConfig.KEY_INNER_GAP_DP, 0));
         config.cellDisplayMode = sp.getString(GestureConfig.KEY_CELL_DISPLAY_MODE, GestureConfig.CELL_DISPLAY_ICON);
+        config.singleDataSim = sp.getBoolean(GestureConfig.KEY_SINGLE_DATA_SIM, false);
         config.capsuleFillEnabled = sp.getBoolean(GestureConfig.KEY_CAPSULE_FILL_ENABLED, false);
         config.capsuleFillColor = sp.getInt(GestureConfig.KEY_CAPSULE_FILL_COLOR, GestureConfig.DEFAULT_CAPSULE_FILL_COLOR);
         config.capsuleFillAlpha = GestureConfig.clampFillAlpha(
