@@ -154,10 +154,12 @@ public class CircularStatusView extends View {
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private Typeface cachedCellularGenTypeface = null;
+    private Typeface cachedClockBaseRef = null;
+    private String cachedClockVarRef = null;
     private int cachedCellularGenWeightAdj = Integer.MIN_VALUE;
     private int cachedCustomFontWeight = Integer.MIN_VALUE;
-    private Typeface capturedClockBaseTypeface = null;
-    private String capturedClockFontVariation = null;
+    private static volatile Typeface capturedClockBaseTypeface = null;
+    private static volatile String capturedClockFontVariation = null;
     private boolean clockFontCaptureAttempted = false;
 
     private final Path ccwPath = new Path();
@@ -507,6 +509,59 @@ public class CircularStatusView extends View {
             wavePath.lineTo(wavePos[0] + nx * off, wavePos[1] + ny * off);
         }
         canvas.drawPath(wavePath, strokePaint);
+    }
+
+    /**
+     * MD3 Expressive 分段式未充满浅灰底轨（圆环模式）：
+     * 在波浪进度前端留出 10° 安全断口后绘制剩余未充满平滑浅灰弧段，闭合 360° 圆环时首尾均留断口。
+     */
+    private void drawUnfilledRingTrack(Canvas canvas, RectF arcRect, float startAngle, float totalSweep, float filledSweep) {
+        float tipGapDeg = (filledSweep > 0.5f) ? 10f : 0f;
+        float endGapDeg = (totalSweep >= 359f && filledSweep > 0.5f) ? 10f : 0f;
+        float unfilledStart = startAngle + filledSweep + tipGapDeg;
+        float unfilledSweep = totalSweep - filledSweep - tipGapDeg - endGapDeg;
+        if (unfilledSweep > 4f) {
+            strokePaint.setColor(adjustAlpha(tintColor, 0.25f));
+            canvas.drawArc(arcRect, unfilledStart, unfilledSweep, false, strokePaint);
+        }
+    }
+
+    /**
+     * MD3 Expressive 分段式未充满浅灰底轨（胶囊模式）：
+     * 在波浪末端留出 1.4x 线宽安全断口后，沿 ccwPath 剩余路径绘制平滑浅灰底轨，
+     * 兼容单段与双卡双段轮廓，并自动处理闭合底边时的首尾防撞断口。
+     */
+    private void drawUnfilledSmoothTrack(Canvas canvas, float seg1Len, float seg2Len,
+                                         float filledLen, float strokeW, boolean closedLoop) {
+        float totalLen = seg1Len + seg2Len;
+        float startGap = (filledLen > 0.5f) ? (strokeW * 1.4f) : 0f;
+        float endGap = (closedLoop && filledLen > 0.5f) ? (strokeW * 1.4f) : 0f;
+        float unfilledStart = filledLen + startGap;
+        float unfilledEnd = totalLen - endGap;
+        if (unfilledEnd - unfilledStart <= strokeW * 0.5f) return;
+
+        strokePaint.setColor(adjustAlpha(tintColor, 0.25f));
+        pathMeasure.setPath(ccwPath, false);
+        if (unfilledStart < seg1Len) {
+            float s1 = Math.max(0f, unfilledStart);
+            float e1 = Math.min(seg1Len, unfilledEnd);
+            if (e1 - s1 > 1f) {
+                progressPath.reset();
+                if (pathMeasure.getSegment(s1, e1, progressPath, true)) {
+                    canvas.drawPath(progressPath, strokePaint);
+                }
+            }
+        }
+        if (seg2Len > 0f && unfilledEnd > seg1Len && pathMeasure.nextContour()) {
+            float s2 = Math.max(0f, unfilledStart - seg1Len);
+            float e2 = Math.min(seg2Len, unfilledEnd - seg1Len);
+            if (e2 - s2 > 1f) {
+                progressPath.reset();
+                if (pathMeasure.getSegment(s2, e2, progressPath, true)) {
+                    canvas.drawPath(progressPath, strokePaint);
+                }
+            }
+        }
     }
 
     private void stopChargeAnimation() {
@@ -924,6 +979,9 @@ public class CircularStatusView extends View {
 
         float clampedPct = Math.max(0f, Math.min(1f, batteryLevel / 100f));
         float sweep = totalSweep * clampedPct * (isCharging ? chargeAnimFraction : 1f);
+        if (isCharging && chargingWavyProgress) {
+            drawUnfilledRingTrack(canvas, arcRect, startAngle, totalSweep, sweep);
+        }
         if (sweep > 0f) {
             strokePaint.setColor(resolveActiveBatteryBarColor());
             if (isCharging && chargingWavyProgress) {
@@ -1216,6 +1274,9 @@ public class CircularStatusView extends View {
         int activeBarColor = resolveActiveBatteryBarColor();
         float drawLen = isCharging ? (targetLen * chargeAnimFraction) : targetLen;
 
+        if (isCharging && chargingWavyProgress) {
+            drawUnfilledSmoothTrack(canvas, seg1Len, seg2Len, drawLen, strokeW, !hasBotGap);
+        }
         if (drawLen > 0f) {
             strokePaint.setColor(activeBarColor);
             pathMeasure.setPath(ccwPath, false);
@@ -1456,10 +1517,8 @@ public class CircularStatusView extends View {
             String batText = String.valueOf(batteryLevel);
             return measureTextSlotWidth(batText, batteryLevel >= 100 ? h * 0.39f : h * 0.42f);
         } else if (GestureConfig.SLOT_WATTAGE.equals(itemId)) {
-            float pw = Math.max(0f, powerWatts);
-            String label = (pw >= 10f) ? (Math.round(pw) + "W") : String.format(java.util.Locale.US, "%.1fW", pw);
-            float rawW = measureTextSlotWidth(label, label.length() >= 5 ? h * 0.37f : h * 0.42f);
-            // 轻微补偿 W 右侧斜角留白，让功耗与分隔点间距和图标自然一致
+            // 锁定 "8.8W" 固定槽宽，避免功率数值跳动引起胶囊内图标和分隔点左右偏移
+            float rawW = measureTextSlotWidth("8.8W", h * 0.42f);
             return Math.max(rawW * 0.90f, rawW - dp2px(0.8f));
         } else if (GestureConfig.SLOT_TEMP.equals(itemId)) {
             String label = (batteryTempC > 0f) ? (Math.round(batteryTempC) + "°") : "--°";
@@ -1555,7 +1614,17 @@ public class CircularStatusView extends View {
      * 4) 最终回退 Typeface.DEFAULT（随后叠加用户自定义字重滑块）
      */
     private void captureStatusBarClockFontIfNeeded() {
-        if (clockFontCaptureAttempted && capturedClockBaseTypeface != null) return;
+        Typeface sharedTf = capturedClockBaseTypeface;
+        if (sharedTf != null) {
+            clockFontCaptureAttempted = true;
+            if (cachedClockBaseRef != sharedTf
+                    || !java.util.Objects.equals(cachedClockVarRef, capturedClockFontVariation)) {
+                cachedCellularGenTypeface = null;
+                textPaint.setTypeface(resolveCellularGenTypeface());
+            }
+            return;
+        }
+        if (clockFontCaptureAttempted) return;
         clockFontCaptureAttempted = true;
         Typeface foundTf = null;
         String foundVar = null;
@@ -1615,8 +1684,8 @@ public class CircularStatusView extends View {
         }
 
         if (foundTf != null) {
-            capturedClockBaseTypeface = foundTf;
             capturedClockFontVariation = foundVar;
+            capturedClockBaseTypeface = foundTf;
             cachedCellularGenTypeface = null; // 强制刷新缓存字形
             textPaint.setTypeface(resolveCellularGenTypeface());
         }
@@ -1659,12 +1728,16 @@ public class CircularStatusView extends View {
             } catch (Throwable ignored) {}
         }
         int targetWeight = GestureConfig.clampFontWeight(this.fontWeight);
+        Typeface sharedBaseTf = capturedClockBaseTypeface;
+        String sharedClockVar = capturedClockFontVariation;
+        Typeface baseTf = (sharedBaseTf != null) ? sharedBaseTf : Typeface.DEFAULT;
         if (cachedCellularGenTypeface != null
                 && cachedCellularGenWeightAdj == weightAdj
-                && cachedCustomFontWeight == targetWeight) {
+                && cachedCustomFontWeight == targetWeight
+                && cachedClockBaseRef == baseTf
+                && java.util.Objects.equals(cachedClockVarRef, sharedClockVar)) {
             return cachedCellularGenTypeface;
         }
-        Typeface baseTf = (capturedClockBaseTypeface != null) ? capturedClockBaseTypeface : Typeface.DEFAULT;
         int weight = Math.max(100, Math.min(1000, targetWeight + weightAdj));
         Typeface tf;
         if (android.os.Build.VERSION.SDK_INT >= 28) {
@@ -1674,14 +1747,16 @@ public class CircularStatusView extends View {
         }
         if (android.os.Build.VERSION.SDK_INT >= 26) {
             try {
-                if (capturedClockFontVariation != null && !capturedClockFontVariation.isEmpty()) {
-                    String adjustedVar = capturedClockFontVariation.replaceAll(
-                            "'wght'\s+[0-9.]+", "'wght' " + weight);
+                if (sharedClockVar != null && !sharedClockVar.isEmpty()) {
+                    String adjustedVar = sharedClockVar.replaceAll(
+                            "'wght'\\s+[0-9.]+", "'wght' " + weight);
                     textPaint.setFontVariationSettings(adjustedVar);
                 }
             } catch (Throwable ignored) {}
         }
         cachedCellularGenTypeface = tf;
+        cachedClockBaseRef = baseTf;
+        cachedClockVarRef = sharedClockVar;
         cachedCellularGenWeightAdj = weightAdj;
         cachedCustomFontWeight = targetWeight;
         return tf;
@@ -1813,12 +1888,19 @@ public class CircularStatusView extends View {
         textPaint.setTypeface(resolveCellularGenTypeface());
         textPaint.setFakeBoldText(false);
         textPaint.setTextAlign(Paint.Align.LEFT);
+        float baseSize = label.length() >= 5 ? h * 0.37f : h * 0.42f;
+        float maxSlotW = measureTextSlotWidth("8.8W", h * 0.42f);
         textPaint.setColor(col);
-        textPaint.setTextSize(label.length() >= 5 ? h * 0.37f : h * 0.42f);
+        textPaint.setTextSize(baseSize);
+        float tw = textPaint.measureText(label);
+        if (tw > maxSlotW && tw > 0f) {
+            float shrink = Math.max(0.75f, maxSlotW / tw);
+            textPaint.setTextSize(baseSize * shrink);
+            tw = textPaint.measureText(label);
+        }
         Rect r = new Rect();
         try { textPaint.getTextBounds(label, 0, label.length(), r); }
         catch (Throwable ignored) { r.set(0, 0, 0, 0); }
-        float tw = textPaint.measureText(label);
         float x = (r.width() > 0) ? (cx - (r.left + r.right) * 0.5f) : (cx - tw * 0.5f);
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         float baseline = cy - (fm.ascent + fm.descent) * 0.5f;

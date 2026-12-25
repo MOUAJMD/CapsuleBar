@@ -236,13 +236,15 @@ public final class AospComposeFamily extends BaseViewFamily {
                 {"com.android.systemui.statusbar.systemstatusicons.mobile.ui.viewmodel.MobileSystemStatusIconsViewModel", "mobile"},
                 {"com.android.systemui.statusbar.systemstatusicons.bluetooth.ui.viewmodel.BluetoothIconViewModel", "bluetooth"},
                 {"com.android.systemui.statusbar.systemstatusicons.headset.ui.viewmodel.HeadsetIconViewModel", "headset"},
+                {"com.android.systemui.statusbar.systemstatusicons.heaset.ui.viewmodel.HeadsetIconViewModel", "headset"},
                 {"com.android.systemui.statusbar.systemstatusicons.alarm.ui.viewmodel.NextAlarmIconViewModel", "alarm_clock"},
                 {"com.android.systemui.statusbar.systemstatusicons.airplane.ui.viewmodel.AirplaneModeIconViewModel", "airplane"},
                 {"com.android.systemui.statusbar.systemstatusicons.hotspot.ui.viewmodel.HotspotIconViewModel", "hotspot"},
                 {"com.android.systemui.statusbar.systemstatusicons.ringer.ui.viewmodel.MuteIconViewModel", "mute"},
                 {"com.android.systemui.statusbar.systemstatusicons.ringer.ui.viewmodel.VibrateIconViewModel", "vibrate"},
                 {"com.android.systemui.statusbar.systemstatusicons.zen.ui.viewmodel.ZenModeIconViewModel", "zen"},
-                {"com.android.systemui.statusbar.systemstatusicons.external.ui.viewmodel.ExternalIconViewModel", ""}
+                {"com.android.systemui.statusbar.systemstatusicons.external.ui.viewmodel.ExternalIconViewModel", ""},
+                {"com.android.systemui.statusbar.systemstatusicons.ui.viewmodel.SystemStatusIconsViewModelImpl$ExternalIconViewModel", ""}
         };
         for (String[] entry : composeIconVms) {
             final String vmName = entry[0];
