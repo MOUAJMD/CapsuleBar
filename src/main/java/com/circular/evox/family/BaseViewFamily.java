@@ -414,14 +414,21 @@ public abstract class BaseViewFamily implements RomFamily {
                             if (Boolean.FALSE.equals(useTint)) {
                                 Object intensity = HookBridge.getObjectField(cb.thisObject, "mDarkIntensity");
                                 if (intensity instanceof Float) {
-                                    int tint = ((Float) intensity) > 0.5f ? 0xCC000000 : android.graphics.Color.WHITE;
+                                    int tint = ((Float) intensity) > 0.35f ? 0xCC000000 : android.graphics.Color.WHITE;
                                     ctx.viewManager.updateHomeTint(tint);
                                     return;
                                 }
                             }
                             Object tintObj = HookBridge.getObjectField(cb.thisObject, "mIconTint");
-                            if (!(tintObj instanceof Integer)) return;
-                            ctx.viewManager.updateHomeTint((Integer) tintObj);
+                            if (tintObj instanceof Integer) {
+                                ctx.viewManager.updateHomeTint((Integer) tintObj);
+                                return;
+                            }
+                            Object intensity = HookBridge.getObjectField(cb.thisObject, "mDarkIntensity");
+                            if (intensity instanceof Float) {
+                                int tint = ((Float) intensity) > 0.35f ? 0xCC000000 : android.graphics.Color.WHITE;
+                                ctx.viewManager.updateHomeTint(tint);
+                            }
                         } catch (Throwable ignored) {}
                     }
                 });
@@ -622,7 +629,7 @@ public abstract class BaseViewFamily implements RomFamily {
                     }
                 }
             });
-            for (String tintMethod : new String[]{"onThemeChanged", "updateIconsAndTextColors", "onOverlayChanged"}) {
+            for (String tintMethod : new String[]{"onThemeChanged", "updateIconsAndTextColors", "onOverlayChanged", "onDarkChanged", "applyIconDarkness", "setIconTint"}) {
                 if (hasDeclaredMethod(kgSbClass, tintMethod)) {
                     HookBridge.hookAllMethods(kgSbClass, tintMethod, new HookBridge.HookCallback() {
                         @Override
@@ -715,6 +722,15 @@ public abstract class BaseViewFamily implements RomFamily {
                     int tc = ((TextView) carrier).getCurrentTextColor();
                     if (Color.alpha(tc) >= 0x40) {
                         color = tc;
+                    }
+                }
+            }
+            if (color == null) {
+                for (String field : new String[]{"mDarkIntensity", "mIconDarkIntensity"}) {
+                    Object di = HookBridge.getObjectField(kgView, field);
+                    if (di instanceof Float) {
+                        color = ((Float) di) > 0.35f ? 0xCC000000 : android.graphics.Color.WHITE;
+                        break;
                     }
                 }
             }

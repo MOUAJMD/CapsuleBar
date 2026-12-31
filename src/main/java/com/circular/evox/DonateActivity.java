@@ -256,10 +256,12 @@ public class DonateActivity extends Activity {
         TextView thanksBody = new TextView(this);
         thanksBody.setText(
                 "感谢以下机油的冰美式支持（排名不分先后）：\n"
-                + "• 爱闹爱睡觉（ed3af）\n"
-                + "• 欲玄心（9f048）\n"
-                + "• ikumamon（79d54）\n"
-                + "• 陌子涵（2f2da）");
+                + "• 爱闹爱睡觉（酷安，ed3af）\n"
+                + "• 欲玄心（酷安，9f048）\n"
+                + "• ikumamon（酷安，79d54）\n"
+                + "• 陌子涵（酷安，2f2da）\n"
+                + "• 骑着猴看驴（B站）/ 骑猴看驴（酷安）（933df）\n"
+                + "• 怀抱（酷安，27c83）");
         thanksBody.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         thanksBody.setLineSpacing(dp(4), 1.0f);
         thanksBody.setTextColor(colorTextSecondary);

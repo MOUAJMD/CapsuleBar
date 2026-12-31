@@ -243,9 +243,20 @@ public final class HyperOsFamily extends BaseViewFamily {
                             if (Boolean.FALSE.equals(useTint)) {
                                 Object intensity = HookBridge.getObjectField(cb.thisObject, "mDarkIntensity");
                                 if (intensity instanceof Float) {
-                                    int tint = ((Float) intensity) > 0.5f ? 0xCC000000 : Color.WHITE;
+                                    int tint = ((Float) intensity) > 0.35f ? 0xCC000000 : Color.WHITE;
                                     ctx.viewManager.updateHomeTint(tint);
+                                    return;
                                 }
+                            }
+                            Object tintObj = HookBridge.getObjectField(cb.thisObject, "mIconTint");
+                            if (tintObj instanceof Integer) {
+                                ctx.viewManager.updateHomeTint((Integer) tintObj);
+                                return;
+                            }
+                            Object intensity = HookBridge.getObjectField(cb.thisObject, "mDarkIntensity");
+                            if (intensity instanceof Float) {
+                                int tint = ((Float) intensity) > 0.35f ? 0xCC000000 : Color.WHITE;
+                                ctx.viewManager.updateHomeTint(tint);
                             }
                         } catch (Throwable ignored) {}
                     }
@@ -303,6 +314,9 @@ public final class HyperOsFamily extends BaseViewFamily {
                         if (batContainer.getVisibility() != View.VISIBLE) {
                             batContainer.setVisibility(View.VISIBLE);
                         }
+                        if (batContainer.getAlpha() < 0.99f) {
+                            batContainer.setAlpha(1f);
+                        }
                         if (cv.getVisibility() != View.VISIBLE) {
                             cv.setVisibility(View.VISIBLE);
                         }
@@ -358,8 +372,16 @@ public final class HyperOsFamily extends BaseViewFamily {
                 batContainer.addView(cv, mlp);
                 boolean swapped = setField(batContainer, "mBattery", cv);
                 setField(batContainer, "mIsHideBattery", Boolean.FALSE);
-                if (isHome && batContainer.getVisibility() != View.VISIBLE) {
-                    batContainer.setVisibility(View.VISIBLE);
+                if (isHome) {
+                    if (batContainer.getVisibility() != View.VISIBLE) {
+                        batContainer.setVisibility(View.VISIBLE);
+                    }
+                    if (batContainer.getAlpha() < 0.99f) {
+                        batContainer.setAlpha(1f);
+                    }
+                    if (cv.getAlpha() < 0.99f) {
+                        cv.setAlpha(1f);
+                    }
                 }
                 batContainer.requestLayout();
 

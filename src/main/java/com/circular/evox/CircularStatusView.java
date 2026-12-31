@@ -83,6 +83,14 @@ public class CircularStatusView extends View {
     public boolean showSignalDots = true;
     public boolean noSimBottomBattery = false;
     public boolean christmasSnowBadge = false;
+    public boolean ringChargeLightning = true;
+    public String ringBoltPos = GestureConfig.RING_BOLT_TOP;
+    public String ringOuterInfo = GestureConfig.RING_OUTER_INFO_NONE;
+    public String ringOuterSide = GestureConfig.RING_OUTER_SIDE_LEFT;
+    public boolean isPreviewMode = false;
+    public boolean previewMode = false;
+    public float previewZoomScale = 1f;
+    private boolean isInPreview() { return isPreviewMode || previewMode; }
 
     // 防烧屏微移周期（12 步轨道错开 + 轻微宽高形变，不动 LayoutParams）
     private static final float[][] BURN_IN_ORBIT = new float[][]{
@@ -105,6 +113,8 @@ public class CircularStatusView extends View {
     public boolean suppressDrawForGlide = false;
     private int burnInStepOffset = 0;
     private int lastVisibleCapsuleCount = -1;
+    private int lastDesiredWidthPx = 0;
+    private boolean desiredWidthDirty = false;
     private BurnInTicker burnInTicker;
 
     private static final class BurnInTicker implements Runnable {
@@ -127,6 +137,7 @@ public class CircularStatusView extends View {
 
     public boolean singleDataSim = false;
     public int contentScalePercent = 100;
+    public int iconScalePercent = 100;
     public int fontWeight = GestureConfig.DEFAULT_FONT_WEIGHT;
     public String ringShapeMode = GestureConfig.RING_SHAPE_OPEN;
     public boolean hapticEnabled = true;
@@ -143,6 +154,9 @@ public class CircularStatusView extends View {
     private float wavePhase = 0f;
     private ValueAnimator waveAnimator;
     private final Path wavePath = new Path();
+    private float ringFlowPhase = 0f;
+    private ValueAnimator ringFlowAnimator;
+    private final Path boltPath = new Path();
     private final float[] wavePos = new float[2];
     private final float[] waveTan = new float[2];
 
@@ -191,12 +205,17 @@ public class CircularStatusView extends View {
         boolean layoutChanged = !cfg.style.equals(this.style)
                 || this.scalePercent != cfg.scalePercent
                 || this.contentScalePercent != GestureConfig.clampContentScale(cfg.contentScalePercent)
+                || this.iconScalePercent != GestureConfig.clampContentScale(cfg.iconScalePercent)
                 || !GestureConfig.RING_SHAPE_OPEN.equals(this.ringShapeMode) != !GestureConfig.RING_SHAPE_OPEN.equals(cfg.ringShapeMode)
                 || this.adaptiveWidth != cfg.adaptiveWidth
                 || this.capsuleSeparatorDot != cfg.capsuleSeparatorDot
                 || this.showWifiIcon != cfg.showWifiIcon
                 || this.capsuleMaxItems != cfg.capsuleMaxItems
-                || !cfg.capsuleItems.equals(this.capsuleItems);
+                || !cfg.capsuleItems.equals(this.capsuleItems)
+                || !String.valueOf(this.ringOuterInfo).equals(String.valueOf(cfg.ringOuterInfo))
+                || !String.valueOf(this.ringOuterSide).equals(String.valueOf(cfg.ringOuterSide))
+                || this.innerGapDp != GestureConfig.clampInnerGap(cfg.innerGapDp)
+                || !String.valueOf(this.cellDisplayMode).equals(String.valueOf(cfg.cellDisplayMode != null ? cfg.cellDisplayMode : GestureConfig.CELL_DISPLAY_ICON));
         this.style = cfg.style;
         this.scalePercent = GestureConfig.clampScale(cfg.scalePercent);
         this.offsetXdp = GestureConfig.clampOffsetX(cfg.offsetXdp);
@@ -222,6 +241,7 @@ public class CircularStatusView extends View {
         this.capsuleSeparatorDot = cfg.capsuleSeparatorDot;
         this.singleDataSim = cfg.singleDataSim;
         this.contentScalePercent = GestureConfig.clampContentScale(cfg.contentScalePercent);
+        this.iconScalePercent = GestureConfig.clampContentScale(cfg.iconScalePercent);
         int newFontWeight = GestureConfig.clampFontWeight(cfg.fontWeight);
         if (this.fontWeight != newFontWeight) layoutChanged = true;
         this.fontWeight = newFontWeight;
@@ -230,17 +250,30 @@ public class CircularStatusView extends View {
         this.showSignalDots = cfg.showSignalDots;
         this.noSimBottomBattery = cfg.noSimBottomBattery;
         this.christmasSnowBadge = cfg.christmasSnowBadge;
+        this.ringChargeLightning = cfg.ringChargeLightning;
+        this.ringBoltPos = cfg.ringBoltPos != null ? cfg.ringBoltPos : GestureConfig.RING_BOLT_TOP;
+        this.ringOuterInfo = cfg.ringOuterInfo != null ? cfg.ringOuterInfo : GestureConfig.RING_OUTER_INFO_NONE;
+        this.ringOuterSide = cfg.ringOuterSide != null ? cfg.ringOuterSide : GestureConfig.RING_OUTER_SIDE_LEFT;
         applyCurrentTextTypeface();
         syncWaveAnimator();
+        syncRingFlowAnimator();
         this.hapticEnabled = cfg.hapticEnabled;
-        this.hasGestureActive = cfg.hasAnyGesture();
-        setClickable(this.hasGestureActive);
-        setLongClickable(this.hasGestureActive);
-
-        syncOffsetXLayout();
-        setTranslationY(dp2px(this.offsetYdp));
+        if (isInPreview()) {
+            this.hasGestureActive = false;
+            setClickable(false);
+            setLongClickable(false);
+            setTranslationX(0f);
+            setTranslationY(0f);
+        } else {
+            this.hasGestureActive = cfg.hasAnyGesture();
+            setClickable(this.hasGestureActive);
+            setLongClickable(this.hasGestureActive);
+            syncOffsetXLayout();
+            setTranslationY(dp2px(this.offsetYdp));
+        }
         if (layoutChanged) {
-            requestLayout();
+            this.desiredWidthDirty = true;
+            requestHierarchyRelayout();
         }
         invalidate();
     }
@@ -252,6 +285,12 @@ public class CircularStatusView extends View {
      */
     public void syncOffsetXLayout() {
         if (isTransitionOverlay) return;
+        if (isInPreview()) {
+            setLayoutRightPadPx(0);
+            this.restingTranslationX = 0f;
+            if (getTranslationX() != 0f) setTranslationX(0f);
+            return;
+        }
         android.view.ViewParent parent = getParent();
         android.view.ViewGroup.LayoutParams rawLp = getLayoutParams();
         if (parent instanceof android.widget.FrameLayout
@@ -351,11 +390,11 @@ public class CircularStatusView extends View {
     @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         super.onLayout(changed, left, top, right, bottom);
-        post(this::clampToScreenRightEdge);
+        if (!isInPreview()) post(this::clampToScreenRightEdge);
     }
 
     private void clampToScreenRightEdge() {
-        if (isTransitionOverlay) return;
+        if (isTransitionOverlay || isInPreview()) return;
         int w = getWidth();
         if (w <= 0 || !isAttachedToWindow() || !isShown()) return;
         int screenW = getResources().getDisplayMetrics().widthPixels;
@@ -431,6 +470,7 @@ public class CircularStatusView extends View {
             stopChargeAnimation();
         }
         syncWaveAnimator();
+        syncRingFlowAnimator();
         invalidate();
     }
 
@@ -458,7 +498,7 @@ public class CircularStatusView extends View {
 
 
     private void syncWaveAnimator() {
-        if (isCharging && chargingWavyProgress && isAttachedToWindow()) {
+        if (isCharging && chargingWavyProgress && !GestureConfig.STYLE_RING.equals(style) && isAttachedToWindow()) {
             if (waveAnimator == null) {
                 waveAnimator = ValueAnimator.ofFloat(0f, (float) (Math.PI * 2.0));
                 waveAnimator.setDuration(1600);
@@ -482,6 +522,34 @@ public class CircularStatusView extends View {
         }
         wavePhase = 0f;
     }
+
+    private void syncRingFlowAnimator() {
+        if (isCharging && GestureConfig.STYLE_RING.equals(style) && isAttachedToWindow()) {
+            if (ringFlowAnimator == null) {
+                ringFlowAnimator = ValueAnimator.ofFloat(0f, 1f);
+                ringFlowAnimator.setDuration(1800);
+                ringFlowAnimator.setRepeatCount(ValueAnimator.INFINITE);
+                ringFlowAnimator.setInterpolator(new android.view.animation.LinearInterpolator());
+                ringFlowAnimator.addUpdateListener(anim -> {
+                    ringFlowPhase = (float) anim.getAnimatedValue();
+                    invalidate();
+                });
+                ringFlowAnimator.start();
+            }
+        } else {
+            stopRingFlowAnimator();
+        }
+    }
+
+    private void stopRingFlowAnimator() {
+        if (ringFlowAnimator != null) {
+            ringFlowAnimator.cancel();
+            ringFlowAnimator = null;
+        }
+        ringFlowPhase = 0f;
+    }
+
+
 
     /**
      * MD3E 风格波浪进度条：沿 PathMeasure 的切线法向叠加平滑正弦波。
@@ -582,6 +650,11 @@ public class CircularStatusView extends View {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         captureStatusBarClockFontIfNeeded();
+        if (isInPreview()) {
+            syncWaveAnimator();
+            syncRingFlowAnimator();
+            return;
+        }
         disableParentClipping(8);
         syncOffsetXLayout();
         setTranslationY(dp2px(offsetYdp));
@@ -590,6 +663,7 @@ public class CircularStatusView extends View {
             startChargeAnimationOnce();
         }
         syncWaveAnimator();
+        syncRingFlowAnimator();
         if (burnInTicker == null) {
             burnInTicker = new BurnInTicker(this);
         }
@@ -607,6 +681,7 @@ public class CircularStatusView extends View {
             chargeAnimator = null;
         }
         stopWaveAnimator();
+        stopRingFlowAnimator();
         super.onDetachedFromWindow();
     }
 
@@ -774,7 +849,7 @@ public class CircularStatusView extends View {
     }
 
     private float[] getBurnInShiftPx() {
-        if (!antiBurnIn) return new float[]{0f, 0f, 0f, 0f};
+        if (isInPreview() || !antiBurnIn) return new float[]{0f, 0f, 0f, 0f};
         int step = (int) (((System.currentTimeMillis() / 60_000L) + burnInStepOffset) % BURN_IN_ORBIT.length);
         float[] raw = BURN_IN_ORBIT[step];
         float d = getResources().getDisplayMetrics().density;
@@ -790,7 +865,7 @@ public class CircularStatusView extends View {
         if (GestureConfig.SLOT_NET.equals(itemId)) return !isNetSlotHiddenByWifiToggle();
         if (GestureConfig.SLOT_BLUETOOTH.equals(itemId)) return btOn;
         if (GestureConfig.SLOT_NFC.equals(itemId)) return nfcOn;
-        if (GestureConfig.SLOT_WATTAGE.equals(itemId)) return isCharging || powerWatts >= 0.05f;
+        if (GestureConfig.SLOT_WATTAGE.equals(itemId)) return powerWatts >= 0f || isCharging;
         if (GestureConfig.SLOT_RINGER.equals(itemId)) return ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL;
         if (GestureConfig.SLOT_ALARM.equals(itemId)) return alarmOn;
         if (GestureConfig.SLOT_LOCATION.equals(itemId)) return locationOn;
@@ -835,7 +910,8 @@ public class CircularStatusView extends View {
     }
 
     private float computeEffectiveCapsuleWidthDp() {
-        float cFactor = 1f + Math.max(0f, (contentScalePercent - 100) / 100f) * 0.55f;
+        int maxScalePct = Math.max(contentScalePercent, iconScalePercent);
+        float cFactor = 1f + Math.max(0f, (maxScalePct - 100) / 100f) * 0.55f;
         if (!adaptiveWidth) return baseCapsuleWidthDp * cFactor;
         java.util.List<String> items = resolveVisibleCapsuleItems();
         int count = items.size();
@@ -843,9 +919,10 @@ public class CircularStatusView extends View {
 
         float density = Math.max(1f, getResources().getDisplayMetrics().density);
         float refH = dp2px(baseHeightDp);
-        float cScale = contentScalePercent / 100f;
-        float contentH = refH * cScale;
-        float iconSize = refH * (count <= 2 ? 0.48f : 0.44f) * cScale;
+        float textScale = contentScalePercent / 100f;
+        float iScale = iconScalePercent / 100f;
+        float contentH = refH * textScale;
+        float iconSize = refH * (count <= 2 ? 0.48f : 0.44f) * iScale;
 
         float sumItemPx = 0f;
         for (int i = 0; i < count; i++) {
@@ -868,12 +945,45 @@ public class CircularStatusView extends View {
         return Math.max(minFloorDp, measuredDp);
     }
 
+    private int computeDesiredWidthPx(int availableHeightPx) {
+        float scale = scalePercent / 100f;
+        boolean isRing = GestureConfig.STYLE_RING.equals(style);
+        boolean isRoundRing = isRing && GestureConfig.RING_SHAPE_ROUND.equals(ringShapeMode);
+        float ringBaseW = isRoundRing ? 27f : baseRingWidthDp;
+        float baseW = isRing ? (ringBaseW + computeRingOuterInfoWidthDp()) : computeEffectiveCapsuleWidthDp();
+        float baseH = isRing ? (isRoundRing ? 27f : baseRingHeightDp) : baseHeightDp;
+        int desiredW = Math.max(1, Math.round(dp2px(baseW * scale)));
+        int desiredH = Math.max(1, Math.round(dp2px(baseH * scale)));
+        if (availableHeightPx > 0 && desiredH > availableHeightPx) {
+            return Math.max(1, Math.round(availableHeightPx * (baseW / baseH)));
+        }
+        return desiredW;
+    }
+
+    private void requestHierarchyRelayout() {
+        forceLayout();
+        requestLayout();
+        if (isInPreview()) return;
+        try {
+            ViewParent p = getParent();
+            int depth = 0;
+            while (p instanceof android.view.View && depth < 4) {
+                android.view.View pv = (android.view.View) p;
+                pv.forceLayout();
+                pv.requestLayout();
+                p = pv.getParent();
+                depth++;
+            }
+        } catch (Throwable ignored) {}
+    }
+
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         float scale = scalePercent / 100f;
         boolean isRing = GestureConfig.STYLE_RING.equals(style);
         boolean isRoundRing = isRing && GestureConfig.RING_SHAPE_ROUND.equals(ringShapeMode);
-        float baseW = isRing ? (isRoundRing ? 27f : baseRingWidthDp) : computeEffectiveCapsuleWidthDp();
+        float ringBaseW = isRoundRing ? 27f : baseRingWidthDp;
+        float baseW = isRing ? (ringBaseW + computeRingOuterInfoWidthDp()) : computeEffectiveCapsuleWidthDp();
         float baseH = isRing ? (isRoundRing ? 27f : baseRingHeightDp) : baseHeightDp;
         int desiredW = Math.max(1, Math.round(dp2px(baseW * scale)));
         int desiredH = Math.max(1, Math.round(dp2px(baseH * scale)));
@@ -889,20 +999,33 @@ public class CircularStatusView extends View {
             measuredW = Math.max(1, Math.round(measuredH * (baseW / baseH)));
             visualScale = Math.min(1.6f, (float) desiredH / Math.max(1, measuredH));
         }
+        this.lastDesiredWidthPx = measuredW;
+        this.desiredWidthDirty = false;
         this.baseVisualScale = visualScale;
-        if (Math.abs(getScaleX() - visualScale) > 0.005f || Math.abs(getScaleY() - visualScale) > 0.005f) {
-            setScaleX(visualScale);
-            setScaleY(visualScale);
+        float effectiveScale = isInPreview() ? (visualScale * previewZoomScale) : visualScale;
+        if (Math.abs(getScaleX() - effectiveScale) > 0.005f || Math.abs(getScaleY() - effectiveScale) > 0.005f) {
+            setScaleX(effectiveScale);
+            setScaleY(effectiveScale);
         }
-        if (visualScale > 1.005f) {
+        if (!isInPreview() && effectiveScale > 1.005f) {
             disableParentClipping(8);
         }
-        setPivotX(measuredW / 2f);
-        setPivotY(measuredH / 2f);
-        setMeasuredDimension(measuredW + Math.max(0, layoutRightPadPx), measuredH);
+        if (isInPreview()) {
+            int minPreviewPx = Math.max(1, Math.round(dp2px(24f)));
+            int finalW = Math.max(minPreviewPx, measuredW + Math.max(0, layoutRightPadPx));
+            int finalH = Math.max(minPreviewPx, measuredH);
+            setPivotX(finalW / 2f);
+            setPivotY(finalH / 2f);
+            setMeasuredDimension(finalW, finalH);
+        } else {
+            setPivotX(measuredW / 2f);
+            setPivotY(measuredH / 2f);
+            setMeasuredDimension(measuredW + Math.max(0, layoutRightPadPx), measuredH);
+        }
     }
 
     public void disableParentClipping(int levels) {
+        if (isInPreview()) return;
         try {
             ViewParent p = getParent();
             int depth = 0;
@@ -925,19 +1048,35 @@ public class CircularStatusView extends View {
         float h = getHeight();
         if (w <= 0f || h <= 0f) return;
 
-        if (!sAliveLogged) {
+        if (!isInPreview() && !sAliveLogged) {
             sAliveLogged = true;
-            HookBridge.log("CapsuleBar ALIVE v115 (v8.1 · API 101) style=" + style + " w=" + (int) w + " h=" + (int) h);
+            HookBridge.log("CapsuleBar ALIVE v117 (v9.0 · API 101) style=" + style + " w=" + (int) w + " h=" + (int) h);
         }
 
+        if (!isInPreview() && desiredWidthDirty) {
+            this.lastDesiredWidthPx = computeDesiredWidthPx(Math.round(h));
+            this.desiredWidthDirty = false;
+        }
+        boolean rightAlignedDraw = !isInPreview()
+                && lastDesiredWidthPx > 0
+                && w > lastDesiredWidthPx + 2f;
+        float drawW = rightAlignedDraw ? lastDesiredWidthPx : w;
+        if (rightAlignedDraw) {
+            canvas.save();
+            canvas.translate(w - drawW, 0f);
+        }
         try {
             if (GestureConfig.STYLE_RING.equals(style)) {
-                drawRingStyle(canvas, w, h);
+                drawRingStyle(canvas, drawW, h);
             } else {
-                drawCapsuleStyle(canvas, w, h);
+                drawCapsuleStyle(canvas, drawW, h);
             }
         } catch (Throwable t) {
-            HookBridge.log("CapsuleBar onDraw err: " + t);
+            if (!isInPreview()) HookBridge.log("CapsuleBar onDraw err: " + t);
+        } finally {
+            if (rightAlignedDraw) {
+                canvas.restore();
+            }
         }
     }
 
@@ -954,11 +1093,41 @@ public class CircularStatusView extends View {
      * 圆环样式：顶部连通的粗圆环电量进度 + 居中放大图标/文字（受「内部图标与文字缩放」与「文字粗细」控制）
      * + 底部宽开口弧形信号点阵（单卡单弧 / 双卡内外双弧，4G/5G/VPN 与数据卡逻辑同胶囊一致）。
      */
+    private boolean hasRingOuterInfo() {
+        return ringOuterInfo != null
+                && !ringOuterInfo.isEmpty()
+                && !GestureConfig.RING_OUTER_INFO_NONE.equals(ringOuterInfo);
+    }
+
+    private float computeRingOuterInfoWidthDp() {
+        if (!hasRingOuterInfo()) return 0f;
+        float cScale = Math.max(0.82f, Math.min(1.22f, contentScalePercent / 100f));
+        float base = GestureConfig.RING_OUTER_INFO_TEMP.equals(ringOuterInfo) ? 18.5f : 23.5f;
+        return base * cScale;
+    }
+
     private void drawRingStyle(Canvas canvas, float w, float h) {
-        float minDim = Math.min(w, h);
+        strokePaint.setStyle(Paint.Style.STROKE);
+        fillPaint.setStyle(Paint.Style.FILL);
+        boolean hasOuter = hasRingOuterInfo();
+        boolean isRound = GestureConfig.RING_SHAPE_ROUND.equals(ringShapeMode);
+        float ringRegionW = w;
+        float ringLeft = 0f;
+        if (hasOuter) {
+            float ringAspect = isRound ? 1f : (baseRingWidthDp / baseRingHeightDp);
+            ringRegionW = Math.min(w * 0.60f, Math.max(h * 0.92f, h * ringAspect));
+            float outerW = Math.max(0f, w - ringRegionW);
+            boolean outerOnRight = GestureConfig.RING_OUTER_SIDE_RIGHT.equals(ringOuterSide);
+            ringLeft = outerOnRight ? 0f : outerW;
+            float outerLeft = outerOnRight ? ringRegionW : 0f;
+            if (outerW > 2f) {
+                drawRingOuterInfo(canvas, outerLeft, outerW, h, outerOnRight);
+            }
+        }
+        float minDim = Math.min(ringRegionW, h);
         float strokeW = Math.max(2.4f, minDim * 0.112f);
-        float[] bi = getBurnInShiftPx();
-        float cx = w / 2f + bi[0] * 0.55f;
+        float[] bi = isInPreview() ? new float[]{0f, 0f, 0f, 0f} : getBurnInShiftPx();
+        float cx = ringLeft + ringRegionW / 2f + bi[0] * 0.55f;
         float cy = h / 2f + bi[1] * 0.45f;
         float radius = Math.max(4f, (minDim - strokeW * 1.12f) / 2f - Math.abs(bi[2]) * 0.35f);
 
@@ -978,25 +1147,17 @@ public class CircularStatusView extends View {
         float totalSweep = ringShowBottom ? 244f : 360f;
 
         strokePaint.setStrokeWidth(strokeW);
-        if (!(isCharging && chargingWavyProgress)) {
-            strokePaint.setColor(adjustAlpha(tintColor, 0.25f));
-            canvas.drawArc(arcRect, startAngle, totalSweep, false, strokePaint);
-        }
+        strokePaint.setColor(adjustAlpha(tintColor, 0.25f));
+        canvas.drawArc(arcRect, startAngle, totalSweep, false, strokePaint);
 
         float clampedPct = Math.max(0f, Math.min(1f, batteryLevel / 100f));
         float sweep = totalSweep * clampedPct * (isCharging ? chargeAnimFraction : 1f);
-        if (isCharging && chargingWavyProgress) {
-            drawUnfilledRingTrack(canvas, arcRect, startAngle, totalSweep, sweep);
-        }
+        int activeBarColor = resolveActiveBatteryBarColor();
         if (sweep > 0f) {
-            strokePaint.setColor(resolveActiveBatteryBarColor());
-            if (isCharging && chargingWavyProgress) {
-                progressPath.reset();
-                progressPath.addArc(arcRect, startAngle, sweep);
-                pathMeasure.setPath(progressPath, false);
-                drawWavySegment(canvas, pathMeasure, 0f, pathMeasure.getLength(), strokeW);
-            } else {
-                canvas.drawArc(arcRect, startAngle, sweep, false, strokePaint);
+            strokePaint.setColor(activeBarColor);
+            canvas.drawArc(arcRect, startAngle, sweep, false, strokePaint);
+            if (isCharging && sweep > 8f) {
+                drawRingChargeFlowGlow(canvas, arcRect, startAngle, sweep, strokeW, activeBarColor);
             }
         }
 
@@ -1008,10 +1169,11 @@ public class CircularStatusView extends View {
         boolean dualSim = hasSim1 && hasSim2;
         boolean showDualRows = showSignalDots && dualSim && !singleDataSim;
 
-        float cScale = contentScalePercent / 100f;
-        // 中央显示项：放大文字与图标基线高度，确保电量数字/Wi-Fi 图标在圆环内饱满清晰，并联动缩放与字重设置
-        float slotH = radius * (showDualRows ? 1.85f : 2.18f) * cScale;
-        float iconSize = radius * (showDualRows ? 0.78f : 0.92f) * cScale;
+        float textScale = contentScalePercent / 100f;
+        float iScale = iconScalePercent / 100f;
+        // 中央显示项：文字与图标独立缩放，确保电量数字/Wi-Fi 图标在圆环内饱满清晰
+        float slotH = radius * (showDualRows ? 1.85f : 2.18f) * textScale;
+        float iconSize = radius * (showDualRows ? 0.78f : 0.92f) * iScale;
         float iconCy = showDualRows ? (cy - radius * 0.17f) : (cy - radius * 0.02f);
         String centerId = (ringCenterItem != null && !ringCenterItem.isEmpty())
                 ? ringCenterItem : GestureConfig.SLOT_NET;
@@ -1063,9 +1225,192 @@ public class CircularStatusView extends View {
             float spanDeg = (cnt == 5) ? 76f : 68f;
             drawCurvedRingDots(canvas, cx, cy, radius, spanDeg, lvl, maxLvl, cnt, vpn, vpnAccentColor, dotR);
         }
+        if (isCharging && ringChargeLightning) {
+            float boltSize = Math.max(dp2px(7.4f), strokeW * 2.85f);
+            float bx = cx;
+            float by = cy - radius;
+            if (GestureConfig.RING_BOLT_LEFT.equals(ringBoltPos)) {
+                bx = cx - radius;
+                by = cy;
+            } else if (GestureConfig.RING_BOLT_RIGHT.equals(ringBoltPos)) {
+                bx = cx + radius;
+                by = cy;
+            }
+            drawRingChargingBolt(canvas, bx, by, boltSize, activeBarColor);
+        }
         if (christmasSnowBadge) {
             drawChristmasSantaHat(canvas, cx + radius * 0.62f, cy - radius * 0.66f, Math.max(dp2px(6.2f), minDim * 0.34f));
         }
+    }
+
+    private void drawRingChargeFlowGlow(Canvas canvas, RectF arcRect, float startAngle, float sweep,
+                                        float strokeW, int baseBarColor) {
+        float t = ringFlowPhase;
+        float envelope = (float) Math.sin(Math.PI * t);
+        if (envelope <= 0.03f) return;
+
+        // 在浅色莫奈色上也保持高辨识度：先叠加柔和暗底衬托，再扫过纯白高光核心
+        float maxTrail = Math.min(sweep * 0.58f, 92f);
+        float headAngle = startAngle + sweep * t;
+        int darkContrast = isDarkColor(baseBarColor) ? Color.WHITE : Color.parseColor("#1A1C24");
+        float troughStart = Math.max(startAngle, headAngle - maxTrail * 1.15f);
+        float troughSweep = Math.min(startAngle + sweep, headAngle - maxTrail * 0.18f) - troughStart;
+        if (troughSweep > 1f) {
+            strokePaint.setStrokeWidth(strokeW * 1.02f);
+            strokePaint.setColor(adjustAlpha(darkContrast, 0.18f * envelope));
+            canvas.drawArc(arcRect, troughStart, troughSweep, false, strokePaint);
+        }
+
+        int brightCol = Color.WHITE;
+        float[] segFracs = new float[]{1.0f, 0.65f, 0.36f, 0.15f};
+        float[] segAlphas = new float[]{0.28f, 0.52f, 0.78f, 0.98f};
+        float[] segWidths = new float[]{strokeW * 1.16f, strokeW * 1.02f, strokeW * 0.88f, strokeW * 0.72f};
+        for (int i = 0; i < 4; i++) {
+            float segLen = Math.max(3f, maxTrail * segFracs[i]);
+            float segStart = Math.max(startAngle, headAngle - segLen);
+            float segSweep = Math.min(startAngle + sweep, headAngle) - segStart;
+            if (segSweep <= 0.5f) continue;
+            strokePaint.setStrokeWidth(segWidths[i]);
+            strokePaint.setColor(adjustAlpha(brightCol, segAlphas[i] * envelope));
+            canvas.drawArc(arcRect, segStart, segSweep, false, strokePaint);
+        }
+        strokePaint.setStrokeWidth(strokeW);
+    }
+
+    private static int blendTowardWhite(int color, float ratio) {
+        float r = Math.max(0f, Math.min(1f, ratio));
+        int red = Math.round(Color.red(color) + (255 - Color.red(color)) * r);
+        int green = Math.round(Color.green(color) + (255 - Color.green(color)) * r);
+        int blue = Math.round(Color.blue(color) + (255 - Color.blue(color)) * r);
+        return Color.argb(255, red, green, blue);
+    }
+
+    private void drawRingChargingBolt(Canvas canvas, float cx, float cy, float size, int chargeColor) {
+        float hw = size * 0.36f;
+        float hh = size * 0.54f;
+        boltPath.reset();
+        boltPath.moveTo(cx + hw * 0.18f, cy - hh);
+        boltPath.lineTo(cx - hw, cy + hh * 0.08f);
+        boltPath.lineTo(cx - hw * 0.04f, cy + hh * 0.08f);
+        boltPath.lineTo(cx - hw * 0.22f, cy + hh);
+        boltPath.lineTo(cx + hw, cy - hh * 0.10f);
+        boltPath.lineTo(cx + hw * 0.04f, cy - hh * 0.10f);
+        boltPath.close();
+
+        // 圆角纯色闪电 + 反色实心边框（深底配黑色反色边，浅底配白色反色边）
+        boolean darkIcons = isDarkColor(tintColor);
+        int borderColor = darkIcons ? Color.WHITE : Color.parseColor("#121316");
+        float cornerR = Math.max(1.2f, size * 0.15f);
+        CornerPathEffect roundEffect = new CornerPathEffect(cornerR);
+
+        float prevSw = strokePaint.getStrokeWidth();
+        Paint.Join prevJoin = strokePaint.getStrokeJoin();
+        Paint.Cap prevCap = strokePaint.getStrokeCap();
+        Paint.Style prevStyle = strokePaint.getStyle();
+        PathEffect prevStrokeEffect = strokePaint.getPathEffect();
+        PathEffect prevFillEffect = fillPaint.getPathEffect();
+        Paint.Style prevFillStyle = fillPaint.getStyle();
+        float prevFillSw = fillPaint.getStrokeWidth();
+        Paint.Join prevFillJoin = fillPaint.getStrokeJoin();
+
+        // 1. 反色圆角外边框
+        strokePaint.setStyle(Paint.Style.FILL_AND_STROKE);
+        strokePaint.setStrokeJoin(Paint.Join.ROUND);
+        strokePaint.setStrokeCap(Paint.Cap.ROUND);
+        strokePaint.setStrokeWidth(Math.max(2.0f, size * 0.26f));
+        strokePaint.setPathEffect(roundEffect);
+        strokePaint.setColor(borderColor);
+        canvas.drawPath(boltPath, strokePaint);
+
+        // 2. 圆角纯色闪电本体
+        fillPaint.setStyle(Paint.Style.FILL_AND_STROKE);
+        fillPaint.setStrokeJoin(Paint.Join.ROUND);
+        fillPaint.setStrokeWidth(Math.max(0.6f, size * 0.07f));
+        fillPaint.setPathEffect(roundEffect);
+        fillPaint.setColor(Color.argb(255, Color.red(chargeColor), Color.green(chargeColor), Color.blue(chargeColor)));
+        canvas.drawPath(boltPath, fillPaint);
+
+        // 恢复画笔状态
+        strokePaint.setPathEffect(prevStrokeEffect);
+        strokePaint.setStyle(prevStyle);
+        strokePaint.setStrokeWidth(prevSw);
+        strokePaint.setStrokeJoin(prevJoin);
+        strokePaint.setStrokeCap(prevCap);
+        fillPaint.setPathEffect(prevFillEffect);
+        fillPaint.setStyle(prevFillStyle);
+        fillPaint.setStrokeWidth(prevFillSw);
+        fillPaint.setStrokeJoin(prevFillJoin);
+    }
+
+    private void drawRingOuterInfo(Canvas canvas, float left, float width, float h, boolean onRight) {
+        float pad = Math.max(dp2px(1.5f), width * 0.08f);
+        float boxLeft = onRight ? (left + pad) : left;
+        float boxW = Math.max(1f, width - pad);
+        float cx = boxLeft + boxW * 0.5f;
+
+        float wVal = Math.max(0f, powerWatts);
+        String powerStr = (wVal >= 10f)
+                ? (Math.round(wVal) + "W")
+                : String.format(java.util.Locale.US, "%.1fW", wVal);
+        String tempStr = (batteryTempC > 0f) ? (Math.round(batteryTempC) + "°") : "--°";
+        String battStr = Math.max(0, Math.min(100, batteryLevel)) + "%";
+
+        int powerCol = isCharging
+                ? (powerWatts > 10f ? resolveFastChargeBarColor() : resolveChargeBarColor())
+                : tintColor;
+        int secondaryCol = adjustAlpha(tintColor, 0.84f);
+
+        boolean dualLine = GestureConfig.RING_OUTER_INFO_POWER_TEMP.equals(ringOuterInfo)
+                || GestureConfig.RING_OUTER_INFO_BATT_POWER.equals(ringOuterInfo);
+        float cScale = Math.max(0.80f, Math.min(1.22f, contentScalePercent / 100f));
+
+        Typeface prevTf = textPaint.getTypeface();
+        boolean prevFb = textPaint.isFakeBoldText();
+        applyCurrentTextTypeface();
+        textPaint.setFakeBoldText(false);
+        textPaint.setTextAlign(Paint.Align.LEFT);
+
+        if (dualLine) {
+            String topText = GestureConfig.RING_OUTER_INFO_BATT_POWER.equals(ringOuterInfo) ? battStr : powerStr;
+            String botText = GestureConfig.RING_OUTER_INFO_BATT_POWER.equals(ringOuterInfo) ? powerStr : tempStr;
+            int topCol = GestureConfig.RING_OUTER_INFO_BATT_POWER.equals(ringOuterInfo) ? tintColor : powerCol;
+            int botCol = GestureConfig.RING_OUTER_INFO_BATT_POWER.equals(ringOuterInfo) ? powerCol : secondaryCol;
+            float baseSize = h * 0.365f * cScale;
+            drawFittedOuterLine(canvas, topText, cx, h * 0.29f, boxW, baseSize, topCol);
+            drawFittedOuterLine(canvas, botText, cx, h * 0.72f, boxW, baseSize * 0.96f, botCol);
+        } else {
+            String text = GestureConfig.RING_OUTER_INFO_TEMP.equals(ringOuterInfo) ? tempStr : powerStr;
+            int col = GestureConfig.RING_OUTER_INFO_TEMP.equals(ringOuterInfo) ? tintColor : powerCol;
+            float baseSize = h * 0.45f * cScale;
+            drawFittedOuterLine(canvas, text, cx, h * 0.50f, boxW, baseSize, col);
+        }
+
+        resetTextWeightStroke();
+        textPaint.setTypeface(prevTf);
+        textPaint.setFakeBoldText(prevFb);
+    }
+
+    private void drawFittedOuterLine(Canvas canvas, String text, float cx, float cy,
+                                     float maxW, float baseSize, int color) {
+        if (text == null || text.isEmpty()) return;
+        textPaint.setColor(color);
+        textPaint.setTextSize(baseSize);
+        float tw = textPaint.measureText(text);
+        float finalSize = baseSize;
+        if (tw > maxW && tw > 0f) {
+            finalSize = baseSize * Math.max(0.62f, maxW / tw);
+            textPaint.setTextSize(finalSize);
+            tw = textPaint.measureText(text);
+        }
+        applyWeightStrokeForSize(finalSize);
+        Rect r = new Rect();
+        try { textPaint.getTextBounds(text, 0, text.length(), r); }
+        catch (Throwable ignored) { r.set(0, 0, 0, 0); }
+        float x = (r.width() > 0) ? (cx - (r.left + r.right) * 0.5f) : (cx - tw * 0.5f);
+        Paint.FontMetrics fm = textPaint.getFontMetrics();
+        float baseline = cy - (fm.ascent + fm.descent) * 0.5f;
+        canvas.drawText(text, x, baseline, textPaint);
+        resetTextWeightStroke();
     }
 
     private static int computeLitDotCount(int level, int maxLevel, int dotCount) {
@@ -1339,12 +1684,17 @@ public class CircularStatusView extends View {
         int count = items.size();
         if (adaptiveWidth && lastVisibleCapsuleCount != count) {
             lastVisibleCapsuleCount = count;
-            post(this::requestLayout);
+            desiredWidthDirty = true;
+            post(() -> {
+                requestHierarchyRelayout();
+                invalidate();
+            });
         }
-        float cScale = contentScalePercent / 100f;
-        float contentH = h * cScale;
+        float textScale = contentScalePercent / 100f;
+        float iScale = iconScalePercent / 100f;
+        float contentH = h * textScale;
         if (count == 1) {
-            drawSlotItem(canvas, items.get(0), cx, cy, contentH, h * 0.48f * cScale, strokeW, innerFg, innerVpnCol);
+            drawSlotItem(canvas, items.get(0), cx, cy, contentH, h * 0.48f * iScale, strokeW, innerFg, innerVpnCol);
         } else if (count == 2) {
             String leftId = items.get(0);
             String rightId = items.get(1);
@@ -1354,14 +1704,14 @@ public class CircularStatusView extends View {
             float minHalfDist = maxElemHalf + dp2px(0.6f);
             float maxHalfDist = Math.max(minHalfDist, (right - left) * 0.5f - maxElemHalf - strokeW * 1.15f);
             float halfDist = Math.max(minHalfDist, Math.min(maxHalfDist, baseHalfDist + deltaHalf));
-            drawSlotItem(canvas, leftId, cx - halfDist, cy, contentH, h * 0.48f * cScale, strokeW, innerFg, innerVpnCol);
-            drawSlotItem(canvas, rightId, cx + halfDist, cy, contentH, h * 0.48f * cScale, strokeW, innerFg, innerVpnCol);
+            drawSlotItem(canvas, leftId, cx - halfDist, cy, contentH, h * 0.48f * iScale, strokeW, innerFg, innerVpnCol);
+            drawSlotItem(canvas, rightId, cx + halfDist, cy, contentH, h * 0.48f * iScale, strokeW, innerFg, innerVpnCol);
             if (capsuleSeparatorDot) {
                 drawSeparatorDot(canvas, cx, cy, h, innerFg);
             }
         } else if (count >= 3) {
             float usableW = Math.max(h * 0.5f, (right - left) - strokeW * 2.4f - radius * 0.42f);
-            float iconSize = Math.min(h * 0.44f * cScale, (usableW / count) * 0.92f);
+            float iconSize = Math.min(h * 0.44f * iScale, (usableW / count) * 0.92f);
             float[] itemW = new float[count];
             float sumW = 0f;
             for (int i = 0; i < count; i++) {
@@ -1710,6 +2060,10 @@ public class CircularStatusView extends View {
             capturedClockBaseTypeface = foundTf;
             cachedCellularGenTypeface = null; // 强制刷新缓存字形
             applyCurrentTextTypeface();
+            if (isInPreview()) {
+                requestLayout();
+                invalidate();
+            }
         }
     }
 
@@ -1924,8 +2278,8 @@ public class CircularStatusView extends View {
     }
 
     private void drawBluetoothIcon(Canvas canvas, float cx, float cy, float size, int fgColor, float restoreStrokeW) {
-        int col = btConnected ? fgColor : (btOn ? adjustAlpha(fgColor, 0.80f) : adjustAlpha(fgColor, 0.32f));
-        float sw = Math.max(1.25f, size * 0.15f * getIconStrokeScale());
+        int col = (btOn || btConnected) ? fgColor : adjustAlpha(fgColor, 0.32f);
+        float sw = Math.max(1.25f, size * 0.155f * getIconStrokeScale());
         strokePaint.setStrokeWidth(sw);
         strokePaint.setColor(col);
         float hh = size * 0.44f;
@@ -2283,7 +2637,7 @@ public class CircularStatusView extends View {
      */
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        if (!hasGestureActive) return false;
+        if (isInPreview() || !hasGestureActive) return false;
         int act = ev.getActionMasked();
         if (act == MotionEvent.ACTION_DOWN) {
             downRawX = ev.getRawX();

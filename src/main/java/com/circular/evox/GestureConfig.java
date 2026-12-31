@@ -70,6 +70,7 @@ public final class GestureConfig {
     public static final String KEY_DUAL_CELL_BATTERY = "dual_cell_battery";
     public static final String KEY_SINGLE_DATA_SIM = "single_data_sim";
     public static final String KEY_CONTENT_SCALE_PCT = "content_scale_pct";
+    public static final String KEY_ICON_SCALE_PCT = "icon_scale_pct";
     public static final String KEY_FONT_WEIGHT = "font_weight";
     public static final String KEY_RING_SHAPE_MODE = "ring_shape_mode";
     public static final String KEY_HIDE_LAUNCHER_ICON = "hide_launcher_icon";
@@ -77,6 +78,10 @@ public final class GestureConfig {
     public static final String KEY_SHOW_SIGNAL_DOTS = "show_signal_dots";
     public static final String KEY_NO_SIM_BOTTOM_BATTERY = "no_sim_bottom_battery";
     public static final String KEY_CHRISTMAS_SNOW_BADGE = "christmas_snow_badge";
+    public static final String KEY_RING_CHARGE_LIGHTNING = "ring_charge_lightning";
+    public static final String KEY_RING_BOLT_POS = "ring_bolt_pos";
+    public static final String KEY_RING_OUTER_INFO = "ring_outer_info";
+    public static final String KEY_RING_OUTER_SIDE = "ring_outer_side";
 
     // 样式常量
     public static final String STYLE_CAPSULE = "capsule";
@@ -86,6 +91,50 @@ public final class GestureConfig {
     public static final String RING_SHAPE_OPEN = "open";
     public static final String RING_SHAPE_ROUND = "round";
     public static final int DEFAULT_FONT_WEIGHT = 700;
+
+    // 圆环外侧信息显示模式（单行 / 双行）
+    public static final String RING_OUTER_INFO_NONE = "none";
+    public static final String RING_OUTER_INFO_POWER_TEMP = "power_temp";
+    public static final String RING_OUTER_INFO_BATT_POWER = "batt_power";
+    public static final String RING_OUTER_INFO_POWER = "power";
+    public static final String RING_OUTER_INFO_TEMP = "temp";
+
+    public static final String[] RING_OUTER_INFO_VALUES = new String[]{
+            RING_OUTER_INFO_NONE,
+            RING_OUTER_INFO_POWER_TEMP,
+            RING_OUTER_INFO_BATT_POWER,
+            RING_OUTER_INFO_POWER,
+            RING_OUTER_INFO_TEMP
+    };
+
+    public static final String[] RING_OUTER_INFO_LABELS = new String[]{
+            "关闭",
+            "功率 + 温度（双行）",
+            "电量 + 功率（双行）",
+            "仅显示功率（单行）",
+            "仅显示温度（单行）"
+    };
+
+    // 圆环外侧信息位置
+    public static final String RING_OUTER_SIDE_LEFT = "left";
+    public static final String RING_OUTER_SIDE_RIGHT = "right";
+
+    // 圆环充电闪电位置
+    public static final String RING_BOLT_TOP = "top";
+    public static final String RING_BOLT_LEFT = "left";
+    public static final String RING_BOLT_RIGHT = "right";
+
+    public static final String[] RING_BOLT_POS_VALUES = new String[]{
+            RING_BOLT_TOP,
+            RING_BOLT_LEFT,
+            RING_BOLT_RIGHT
+    };
+
+    public static final String[] RING_BOLT_POS_LABELS = new String[]{
+            "圆环顶部",
+            "圆环左侧",
+            "圆环右侧"
+    };
 
     // 蜂窝数据显示模式
     public static final String CELL_DISPLAY_ICON = "icon";
@@ -272,12 +321,17 @@ public final class GestureConfig {
     public boolean dualCellBattery = false;
     public boolean singleDataSim = false;
     public int contentScalePercent = 100;
+    public int iconScalePercent = 100;
     public int fontWeight = DEFAULT_FONT_WEIGHT;
     public String ringShapeMode = RING_SHAPE_OPEN;
     public boolean showWifiIcon = true;
     public boolean showSignalDots = true;
     public boolean noSimBottomBattery = false;
     public boolean christmasSnowBadge = false;
+    public boolean ringChargeLightning = true;
+    public String ringBoltPos = RING_BOLT_TOP;
+    public String ringOuterInfo = RING_OUTER_INFO_NONE;
+    public String ringOuterSide = RING_OUTER_SIDE_LEFT;
 
     public static String getActionLabel(String action) {
         if (action == null) return ACTION_LABELS[0];
@@ -301,6 +355,38 @@ public final class GestureConfig {
             if (SLOT_VALUES[i].equals(slotId)) return SLOT_LABELS[i];
         }
         return slotId;
+    }
+
+    public static String getRingOuterInfoLabel(String mode) {
+        if (mode == null) return RING_OUTER_INFO_LABELS[0];
+        for (int i = 0; i < RING_OUTER_INFO_VALUES.length; i++) {
+            if (RING_OUTER_INFO_VALUES[i].equals(mode)) return RING_OUTER_INFO_LABELS[i];
+        }
+        return RING_OUTER_INFO_LABELS[0];
+    }
+
+    public static String getRingBoltPosLabel(String pos) {
+        if (pos == null) return RING_BOLT_POS_LABELS[0];
+        for (int i = 0; i < RING_BOLT_POS_VALUES.length; i++) {
+            if (RING_BOLT_POS_VALUES[i].equals(pos)) return RING_BOLT_POS_LABELS[i];
+        }
+        return RING_BOLT_POS_LABELS[0];
+    }
+
+    public static int getRingBoltPosIndex(String pos) {
+        if (pos == null) return 0;
+        for (int i = 0; i < RING_BOLT_POS_VALUES.length; i++) {
+            if (RING_BOLT_POS_VALUES[i].equals(pos)) return i;
+        }
+        return 0;
+    }
+
+    public static int getRingOuterInfoIndex(String mode) {
+        if (mode == null) return 0;
+        for (int i = 0; i < RING_OUTER_INFO_VALUES.length; i++) {
+            if (RING_OUTER_INFO_VALUES[i].equals(mode)) return i;
+        }
+        return 0;
     }
 
     public static int getSlotIndex(String slotId) {
@@ -419,12 +505,17 @@ public final class GestureConfig {
         if (intent.hasExtra(KEY_DUAL_CELL_BATTERY)) dualCellBattery = intent.getBooleanExtra(KEY_DUAL_CELL_BATTERY, false);
         if (intent.hasExtra(KEY_SINGLE_DATA_SIM)) singleDataSim = intent.getBooleanExtra(KEY_SINGLE_DATA_SIM, false);
         if (intent.hasExtra(KEY_CONTENT_SCALE_PCT)) contentScalePercent = clampContentScale(intent.getIntExtra(KEY_CONTENT_SCALE_PCT, 100));
+        if (intent.hasExtra(KEY_ICON_SCALE_PCT)) iconScalePercent = clampContentScale(intent.getIntExtra(KEY_ICON_SCALE_PCT, contentScalePercent));
         if (intent.hasExtra(KEY_FONT_WEIGHT)) fontWeight = clampFontWeight(intent.getIntExtra(KEY_FONT_WEIGHT, DEFAULT_FONT_WEIGHT));
         if (intent.hasExtra(KEY_RING_SHAPE_MODE)) ringShapeMode = nonNull(intent.getStringExtra(KEY_RING_SHAPE_MODE), RING_SHAPE_OPEN);
         if (intent.hasExtra(KEY_SHOW_WIFI_ICON)) showWifiIcon = intent.getBooleanExtra(KEY_SHOW_WIFI_ICON, true);
         if (intent.hasExtra(KEY_SHOW_SIGNAL_DOTS)) showSignalDots = intent.getBooleanExtra(KEY_SHOW_SIGNAL_DOTS, true);
         if (intent.hasExtra(KEY_NO_SIM_BOTTOM_BATTERY)) noSimBottomBattery = intent.getBooleanExtra(KEY_NO_SIM_BOTTOM_BATTERY, false);
         if (intent.hasExtra(KEY_CHRISTMAS_SNOW_BADGE)) christmasSnowBadge = intent.getBooleanExtra(KEY_CHRISTMAS_SNOW_BADGE, false);
+        if (intent.hasExtra(KEY_RING_CHARGE_LIGHTNING)) ringChargeLightning = intent.getBooleanExtra(KEY_RING_CHARGE_LIGHTNING, true);
+        if (intent.hasExtra(KEY_RING_BOLT_POS)) ringBoltPos = nonNull(intent.getStringExtra(KEY_RING_BOLT_POS), RING_BOLT_TOP);
+        if (intent.hasExtra(KEY_RING_OUTER_INFO)) ringOuterInfo = nonNull(intent.getStringExtra(KEY_RING_OUTER_INFO), RING_OUTER_INFO_NONE);
+        if (intent.hasExtra(KEY_RING_OUTER_SIDE)) ringOuterSide = nonNull(intent.getStringExtra(KEY_RING_OUTER_SIDE), RING_OUTER_SIDE_LEFT);
     }
 
     public void writeToIntent(Intent intent) {
@@ -470,12 +561,17 @@ public final class GestureConfig {
         intent.putExtra(KEY_DUAL_CELL_BATTERY, dualCellBattery);
         intent.putExtra(KEY_SINGLE_DATA_SIM, singleDataSim);
         intent.putExtra(KEY_CONTENT_SCALE_PCT, clampContentScale(contentScalePercent));
+        intent.putExtra(KEY_ICON_SCALE_PCT, clampContentScale(iconScalePercent));
         intent.putExtra(KEY_FONT_WEIGHT, clampFontWeight(fontWeight));
         intent.putExtra(KEY_RING_SHAPE_MODE, ringShapeMode);
         intent.putExtra(KEY_SHOW_WIFI_ICON, showWifiIcon);
         intent.putExtra(KEY_SHOW_SIGNAL_DOTS, showSignalDots);
         intent.putExtra(KEY_NO_SIM_BOTTOM_BATTERY, noSimBottomBattery);
         intent.putExtra(KEY_CHRISTMAS_SNOW_BADGE, christmasSnowBadge);
+        intent.putExtra(KEY_RING_CHARGE_LIGHTNING, ringChargeLightning);
+        intent.putExtra(KEY_RING_BOLT_POS, nonNull(ringBoltPos, RING_BOLT_TOP));
+        intent.putExtra(KEY_RING_OUTER_INFO, nonNull(ringOuterInfo, RING_OUTER_INFO_NONE));
+        intent.putExtra(KEY_RING_OUTER_SIDE, nonNull(ringOuterSide, RING_OUTER_SIDE_LEFT));
     }
 
     public static int clampThreshold(int v) { return Math.max(0, Math.min(50, v)); }

@@ -5,7 +5,11 @@ import android.view.View;
 import com.circular.evox.HookBridge;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 通用类原生 View 派系（兜底派系）：
@@ -51,6 +55,8 @@ public final class AospViewFamily extends BaseViewFamily {
         patches.add(new StackedMobileBinderPatch());
         // EvoX / AOSP 15–17：ShadeHeaderController 下拉顶栏电池隐藏与反色同步补丁
         patches.add(new ShadeHeaderPatch());
+        // PixelOS 17 / AOSP 17 混合状态栏：主界面 Compose UnifiedBattery 原生电池隐藏补丁
+        patches.add(new Android17HomeBatteryPatch());
         return patches;
     }
 
@@ -214,6 +220,77 @@ public final class AospViewFamily extends BaseViewFamily {
                 }
             } catch (Throwable ignored) {}
             return false;
+        }
+    }
+
+    /**
+     * PixelOS 17 / AOSP 17 混合状态栏补丁：
+     * 当 StatusBarRootKt 不含 SystemStatusIconsContainer 而回退至 AospViewFamily 时，
+     * 主界面原生电池仍走 Compose UnifiedBatteryKt.UnifiedBattery，按参数来源与 BatteryViewModel 弱引用精确拦截。
+     */
+    private static final class Android17HomeBatteryPatch implements RomPatch {
+        private static final String UNIFIED_BATTERY_CLS =
+                "com.android.systemui.statusbar.pipeline.battery.ui.composable.UnifiedBatteryKt";
+        private static final String STATUS_BAR_ROOT_CLS =
+                "com.android.systemui.statusbar.pipeline.shared.ui.composable.StatusBarRootKt";
+
+        private final Set<Object> homeBatteryVms =
+                Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+        private final AtomicBoolean firstHitLogged = new AtomicBoolean(false);
+
+        @Override
+        public String getName() {
+            return "Android17HomeBattery";
+        }
+
+        @Override
+        public boolean matches(ClassLoader cl) {
+            return HookBridge.findClassIfExists(UNIFIED_BATTERY_CLS, cl) != null
+                    && HookBridge.findClassIfExists(STATUS_BAR_ROOT_CLS, cl) != null;
+        }
+
+        @Override
+        public void apply(ClassLoader cl, HookContext ctx) {
+            Class<?> unifiedBatKt = HookBridge.findClassIfExists(UNIFIED_BATTERY_CLS, cl);
+            if (unifiedBatKt == null) return;
+
+            HookBridge.hookAllMethods(unifiedBatKt, "UnifiedBattery", new HookBridge.HookCallback() {
+                @Override
+                protected void before(HookBridge.HookParam cb) {
+                    Object[] args = cb.args;
+                    if (args == null || args.length == 0) return;
+
+                    boolean fromHomeRoot = false;
+                    boolean matchedCachedVm = false;
+                    for (Object arg : args) {
+                        if (arg == null) continue;
+                        String cn = arg.getClass().getName();
+                        if (cn.startsWith(STATUS_BAR_ROOT_CLS)) {
+                            fromHomeRoot = true;
+                        }
+                        if (!matchedCachedVm && cn.contains("BatteryViewModel") && homeBatteryVms.contains(arg)) {
+                            matchedCachedVm = true;
+                        }
+                    }
+
+                    if (fromHomeRoot) {
+                        for (Object arg : args) {
+                            if (arg != null && arg.getClass().getName().contains("BatteryViewModel")) {
+                                homeBatteryVms.add(arg);
+                            }
+                        }
+                    }
+
+                    if (fromHomeRoot || matchedCachedVm) {
+                        if (firstHitLogged.compareAndSet(false, true)) {
+                            ctx.recordHit("a17_home_battery");
+                            HookBridge.log("CapsuleBar [AospViewFamily] a17_home_battery: skipped home UnifiedBattery"
+                                    + " (fromRoot=" + fromHomeRoot + ", cachedVms=" + homeBatteryVms.size() + ")");
+                        }
+                        cb.returnAndSkip(null);
+                    }
+                }
+            });
         }
     }
 }

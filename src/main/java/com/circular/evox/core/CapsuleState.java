@@ -72,7 +72,7 @@ public final class CapsuleState {
     private volatile boolean snapBtConnected = false;
     private volatile boolean snapNfcOn = false;
     private volatile int snapRingerMode = android.media.AudioManager.RINGER_MODE_NORMAL;
-    private volatile float snapPowerWatts = 0f;
+    private volatile float snapPowerWatts = -1f;
     private volatile boolean dualCellBattery = false;
     private volatile boolean snapAlarmOn = false;
     private volatile boolean snapLocationOn = false;
@@ -84,21 +84,31 @@ public final class CapsuleState {
     private volatile long snapTxBps = 0L;
     private volatile int lastVoltageMv = 0;
     private volatile long lastRawCurrent = 0L;
+    // 设备级电流单位锁存：Boolean.TRUE=µA，Boolean.FALSE=mA，null=未锁存动态识别；Google Pixel 等规范设备初始化即锁存为 µA
+    private volatile Boolean currentIsMicroAmps =
+            "google".equalsIgnoreCase(android.os.Build.BRAND) ? Boolean.TRUE : null;
+    private volatile boolean currentNowSupported =
+            "google".equalsIgnoreCase(android.os.Build.BRAND);
 
     public void attachViewManager(CapsuleViewManager vm) {
         this.viewManager = vm;
     }
 
     public String formatDiagSummary() {
+        String curUnit = Boolean.TRUE.equals(currentIsMicroAmps) ? "uA"
+                : (Boolean.FALSE.equals(currentIsMicroAmps) ? "mA" : "mA(auto)");
+        String pwrStr = (snapPowerWatts >= 0f)
+                ? String.format(java.util.Locale.US, "%.2fW", snapPowerWatts)
+                : "N/A";
         return "bat=" + snapBattery + "% chg=" + snapCharging
-                + " pwr=" + String.format(java.util.Locale.US, "%.2fW", snapPowerWatts)
-                + " rawCur=" + lastRawCurrent
+                + " pwr=" + pwrStr
+                + " rawCur=" + lastRawCurrent + " unit=" + curUnit
                 + " volt=" + lastVoltageMv + "mV dualCell=" + dualCellBattery
                 + " wifi=" + snapWifiConn + "(" + snapWifiLevel + ")"
                 + " cell=" + snapCellActive + " dataSlot=" + snapDataSlot
                 + " sim1=" + snapSim1Level + "/" + snapSim1MaxLevel + "(" + snapSim1NetGen + (snapSim1Dbm < 0 ? "," + snapSim1Dbm + "dBm" : "") + ")"
                 + " sim2=" + snapSim2Level + "/" + snapSim2MaxLevel + "(" + snapSim2NetGen + (snapSim2Dbm < 0 ? "," + snapSim2Dbm + "dBm" : "") + ")"
-                + " tunWifi=" + snapVpnWifi + " tunSlot=" + snapVpnCellSlot;
+                + " tunWifi=" + snapVpnWifi + " tunSlot=" + snapVpnCellSlot + " bt=" + (snapBtOn ? (snapBtConnected ? "conn" : "on") : "off");
     }
 
     public void applySnapshotToView(CircularStatusView v) {
@@ -127,7 +137,7 @@ public final class CapsuleState {
         if (v.btConnected != snapBtConnected) { v.btConnected = snapBtConnected; changed = true; }
         if (v.nfcOn != snapNfcOn) { v.nfcOn = snapNfcOn; changed = true; }
         if (v.ringerMode != snapRingerMode) { v.ringerMode = snapRingerMode; changed = true; }
-        if (Math.abs(v.powerWatts - snapPowerWatts) > 0.05f) { v.powerWatts = snapPowerWatts; changed = true; }
+        if (Math.abs(v.powerWatts - snapPowerWatts) > 0.05f || (snapPowerWatts == 0f && v.powerWatts != 0f)) { v.powerWatts = snapPowerWatts; changed = true; }
         if (v.alarmOn != snapAlarmOn) { v.alarmOn = snapAlarmOn; changed = true; }
         if (v.locationOn != snapLocationOn) { v.locationOn = snapLocationOn; changed = true; }
         if (v.dndOn != snapDndOn) { v.dndOn = snapDndOn; changed = true; }
@@ -236,26 +246,64 @@ public final class CapsuleState {
         return (int) rawV;
     }
 
-    private static float normalizeCurrentMa(long rawCurrent) {
+    private float normalizeCurrentMa(long rawCurrent, boolean charging, int voltageMv) {
         if (rawCurrent == Long.MIN_VALUE || rawCurrent == Integer.MIN_VALUE || rawCurrent == 0L) return 0f;
-        float absCurrent = Math.abs((float) rawCurrent);
-        // Android spec is uA; some OEM HALs / kernels report mA (67W–120W fast charge can exceed 15000 mA)
-        return (absCurrent > 50000f) ? (absCurrent / 1000f) : absCurrent;
+        long absRaw = Math.abs(rawCurrent);
+        float absCurrent = (float) absRaw;
+
+        // 1. 已锁存为 µA：后续无论电流多小（如满电涓流 312 µA / 8000 µA），均强制除以 1000 换算为 mA
+        if (Boolean.TRUE.equals(currentIsMicroAmps)) {
+            return absCurrent / 1000f;
+        }
+
+        // 2. 运行期自动锁存：任意一次读数 > 50000 即永久锁存为 µA
+        // （兼容部分 OEM 67W–120W 快充以 mA 上报时可达 15000–30000 mA）
+        if (absRaw > 50000L) {
+            currentIsMicroAmps = Boolean.TRUE;
+            return absCurrent / 1000f;
+        }
+
+        // 3. 未锁存冷启动兜底（防重启 SystemUI 时恰好 100% 满电涓流）：
+        // 非充电状态下若按 mA 估算功率 > 20W 或绝对值 > 5000，按 µA 换算并锁存
+        if (!charging) {
+            float estWattsAsMa = (voltageMv > 0) ? ((absCurrent * voltageMv) / 1_000_000f) : 0f;
+            if (dualCellBattery) estWattsAsMa *= 2f;
+            if (estWattsAsMa > 20f || absCurrent > 5000f) {
+                currentIsMicroAmps = Boolean.TRUE;
+                return absCurrent / 1000f;
+            }
+        }
+
+        return absCurrent;
     }
 
-    private float readCurrentMaWithFallback(Context ctx) {
+    private float readCurrentMaWithFallback(Context ctx, boolean charging, int voltageMv) {
+        boolean sawValidZero = false;
         if (ctx != null) {
             try {
                 BatteryManager bm = (BatteryManager) ctx.getSystemService(Context.BATTERY_SERVICE);
                 if (bm != null) {
                     int now = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
-                    lastRawCurrent = now;
-                    float ma = normalizeCurrentMa(now);
-                    if (ma > 1f) return ma;
+                    if (now != Integer.MIN_VALUE) {
+                        if (now != 0) {
+                            currentNowSupported = true;
+                            lastRawCurrent = now;
+                            return normalizeCurrentMa(now, charging, voltageMv);
+                        }
+                        sawValidZero = true;
+                        if (currentNowSupported) {
+                            lastRawCurrent = 0L;
+                            return 0f;
+                        }
+                    }
                     int avg = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE);
-                    if (avg != 0 && avg != Integer.MIN_VALUE) lastRawCurrent = avg;
-                    ma = normalizeCurrentMa(avg);
-                    if (ma > 1f) return ma;
+                    if (avg != Integer.MIN_VALUE) {
+                        if (avg != 0) {
+                            lastRawCurrent = avg;
+                            return normalizeCurrentMa(avg, charging, voltageMv);
+                        }
+                        sawValidZero = true;
+                    }
                 }
             } catch (Throwable ignored) {}
         }
@@ -265,11 +313,19 @@ public final class CapsuleState {
                 "/sys/class/power_supply/battery/current_avg"
         }) {
             long raw = readSysfsLong(p);
-            if (raw != 0L && raw != Long.MIN_VALUE) lastRawCurrent = raw;
-            float ma = normalizeCurrentMa(raw);
-            if (ma > 1f) return ma;
+            if (raw != Long.MIN_VALUE) {
+                if (raw != 0L) {
+                    lastRawCurrent = raw;
+                    return normalizeCurrentMa(raw, charging, voltageMv);
+                }
+                sawValidZero = true;
+            }
         }
-        return 0f;
+        if (sawValidZero) {
+            lastRawCurrent = 0L;
+            return 0f;
+        }
+        return -1f;
     }
 
     private static int resolveVoltageMvWithFallback(int intentVoltage) {
@@ -286,17 +342,20 @@ public final class CapsuleState {
     }
 
     private float readBatteryPowerWatts(Context ctx, Intent batteryIntent) {
-        if (ctx == null || batteryIntent == null) return 0f;
+        if (ctx == null || batteryIntent == null) return snapPowerWatts;
         try {
             int voltageMv = resolveVoltageMvWithFallback(batteryIntent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0));
-            if (voltageMv <= 0) return 0f;
-            float currentMa = readCurrentMaWithFallback(ctx);
-            if (currentMa <= 0f) return 0f;
+            if (voltageMv <= 0) return snapPowerWatts;
+            boolean charging = resolveIsCharging(ctx, batteryIntent);
+            float currentMa = readCurrentMaWithFallback(ctx, charging, voltageMv);
+            if (currentMa < 0f) return snapPowerWatts;
+            if (currentMa == 0f) return 0f;
             float watts = (currentMa * voltageMv) / 1_000_000f;
             if (dualCellBattery) watts *= 2f;
-            return (watts > 0.05f && watts < 360f) ? watts : 0f;
+            if (watts >= 360f) return snapPowerWatts;
+            return (watts > 0.05f) ? watts : 0f;
         } catch (Throwable ignored) {
-            return 0f;
+            return snapPowerWatts;
         }
     }
 
@@ -305,11 +364,13 @@ public final class CapsuleState {
         try {
             int voltageMv = resolveVoltageMvWithFallback(lastVoltageMv);
             if (voltageMv <= 0) return snapPowerWatts;
-            float currentMa = readCurrentMaWithFallback(ctx);
-            if (currentMa <= 0f) return snapPowerWatts;
+            float currentMa = readCurrentMaWithFallback(ctx, snapCharging, voltageMv);
+            if (currentMa < 0f) return snapPowerWatts;
+            if (currentMa == 0f) return 0f;
             float watts = (currentMa * voltageMv) / 1_000_000f;
             if (dualCellBattery) watts *= 2f;
-            return (watts > 0.05f && watts < 360f) ? watts : snapPowerWatts;
+            if (watts >= 360f) return snapPowerWatts;
+            return (watts > 0.05f) ? watts : 0f;
         } catch (Throwable ignored) {
             return snapPowerWatts;
         }
@@ -628,10 +689,66 @@ public final class CapsuleState {
                     boolean conn = false;
                     if (on) {
                         try {
-                            int state = ba.getProfileConnectionState(android.bluetooth.BluetoothProfile.A2DP);
-                            int hs = ba.getProfileConnectionState(android.bluetooth.BluetoothProfile.HEADSET);
-                            conn = (state == android.bluetooth.BluetoothProfile.STATE_CONNECTED)
-                                    || (hs == android.bluetooth.BluetoothProfile.STATE_CONNECTED);
+                            int[] profiles = new int[]{
+                                    android.bluetooth.BluetoothProfile.A2DP,
+                                    android.bluetooth.BluetoothProfile.HEADSET,
+                                    4,  // HID_HOST
+                                    android.bluetooth.BluetoothProfile.GATT,
+                                    21, // HEARING_AID
+                                    22  // LE_AUDIO
+                            };
+                            for (int pf : profiles) {
+                                try {
+                                    if (ba.getProfileConnectionState(pf) == android.bluetooth.BluetoothProfile.STATE_CONNECTED) {
+                                        conn = true;
+                                        break;
+                                    }
+                                } catch (Throwable ignored) {}
+                            }
+                            if (!conn) {
+                                try {
+                                    java.lang.reflect.Method m = ba.getClass().getMethod("getConnectionState");
+                                    Object st = m.invoke(ba);
+                                    if (st instanceof Integer && ((Integer) st) == android.bluetooth.BluetoothAdapter.STATE_CONNECTED) {
+                                        conn = true;
+                                    }
+                                } catch (Throwable ignored) {}
+                            }
+                            if (!conn && bm != null) {
+                                int[] gattProfiles = new int[]{
+                                        android.bluetooth.BluetoothProfile.GATT,
+                                        android.bluetooth.BluetoothProfile.GATT_SERVER
+                                };
+                                for (int gp : gattProfiles) {
+                                    try {
+                                        java.util.List<android.bluetooth.BluetoothDevice> gattDevs =
+                                                bm.getConnectedDevices(gp);
+                                        if (gattDevs != null && !gattDevs.isEmpty()) {
+                                            conn = true;
+                                            break;
+                                        }
+                                    } catch (Throwable ignored) {}
+                                }
+                            }
+                            if (!conn) {
+                                try {
+                                    java.util.Set<android.bluetooth.BluetoothDevice> bonded = ba.getBondedDevices();
+                                    if (bonded != null && !bonded.isEmpty()) {
+                                        java.lang.reflect.Method isConnM =
+                                                android.bluetooth.BluetoothDevice.class.getMethod("isConnected");
+                                        for (android.bluetooth.BluetoothDevice dev : bonded) {
+                                            if (dev == null) continue;
+                                            try {
+                                                Object r = isConnM.invoke(dev);
+                                                if (Boolean.TRUE.equals(r)) {
+                                                    conn = true;
+                                                    break;
+                                                }
+                                            } catch (Throwable ignored) {}
+                                        }
+                                    }
+                                } catch (Throwable ignored) {}
+                            }
                         } catch (Throwable ignored) {}
                     }
                     snapBtOn = on;
@@ -644,6 +761,8 @@ public final class CapsuleState {
                 IntentFilter btFilter = new IntentFilter();
                 btFilter.addAction(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED);
                 btFilter.addAction(android.bluetooth.BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED);
+                btFilter.addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED);
+                btFilter.addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_DISCONNECTED);
                 BroadcastReceiver btRx = new BroadcastReceiver() {
                     @Override
                     public void onReceive(Context ctx, Intent intent) {
@@ -885,7 +1004,7 @@ public final class CapsuleState {
                     prevTimeMs[0] = nowMs;
 
                     float liveW = readLivePowerWatts(context);
-                    if (Math.abs(liveW - snapPowerWatts) > 0.05f) {
+                    if (Math.abs(liveW - snapPowerWatts) > 0.05f || (liveW == 0f && snapPowerWatts != 0f)) {
                         snapPowerWatts = liveW;
                         changed = true;
                     }

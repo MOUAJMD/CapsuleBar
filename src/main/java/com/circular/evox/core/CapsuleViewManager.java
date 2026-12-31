@@ -151,7 +151,11 @@ public final class CapsuleViewManager {
             if (KG_VIEW_TAG.equals(tag) || SHADE_VIEW_TAG.equals(tag)) continue;
             if (v.tintColor != tint) {
                 v.tintColor = tint;
-                v.postInvalidate();
+                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                    v.invalidate();
+                } else {
+                    v.postInvalidate();
+                }
             }
         }
     }
@@ -162,7 +166,11 @@ public final class CapsuleViewManager {
             if (!SHADE_VIEW_TAG.equals(v.getTag())) continue;
             if (v.tintColor != tint) {
                 v.tintColor = tint;
-                v.postInvalidate();
+                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                    v.invalidate();
+                } else {
+                    v.postInvalidate();
+                }
             }
         }
     }
@@ -173,7 +181,11 @@ public final class CapsuleViewManager {
             if (!KG_VIEW_TAG.equals(v.getTag())) continue;
             if (v.tintColor != tint) {
                 v.tintColor = tint;
-                v.postInvalidate();
+                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                    v.invalidate();
+                } else {
+                    v.postInvalidate();
+                }
             }
         }
     }
@@ -270,12 +282,17 @@ public final class CapsuleViewManager {
                 .putBoolean(GestureConfig.KEY_DUAL_CELL_BATTERY, config.dualCellBattery)
                 .putBoolean(GestureConfig.KEY_SINGLE_DATA_SIM, config.singleDataSim)
                 .putInt(GestureConfig.KEY_CONTENT_SCALE_PCT, config.contentScalePercent)
+                .putInt(GestureConfig.KEY_ICON_SCALE_PCT, config.iconScalePercent)
                 .putInt(GestureConfig.KEY_FONT_WEIGHT, config.fontWeight)
                 .putString(GestureConfig.KEY_RING_SHAPE_MODE, config.ringShapeMode)
                 .putBoolean(GestureConfig.KEY_SHOW_WIFI_ICON, config.showWifiIcon)
                 .putBoolean(GestureConfig.KEY_SHOW_SIGNAL_DOTS, config.showSignalDots)
                 .putBoolean(GestureConfig.KEY_NO_SIM_BOTTOM_BATTERY, config.noSimBottomBattery)
                 .putBoolean(GestureConfig.KEY_CHRISTMAS_SNOW_BADGE, config.christmasSnowBadge)
+                .putBoolean(GestureConfig.KEY_RING_CHARGE_LIGHTNING, config.ringChargeLightning)
+                .putString(GestureConfig.KEY_RING_BOLT_POS, config.ringBoltPos)
+                .putString(GestureConfig.KEY_RING_OUTER_INFO, config.ringOuterInfo)
+                .putString(GestureConfig.KEY_RING_OUTER_SIDE, config.ringOuterSide)
                 .commit();
     }
 
@@ -351,12 +368,17 @@ public final class CapsuleViewManager {
         config.dualCellBattery = sp.getBoolean(GestureConfig.KEY_DUAL_CELL_BATTERY, false);
         config.singleDataSim = sp.getBoolean(GestureConfig.KEY_SINGLE_DATA_SIM, false);
         config.contentScalePercent = GestureConfig.clampContentScale(sp.getInt(GestureConfig.KEY_CONTENT_SCALE_PCT, 100));
+        config.iconScalePercent = GestureConfig.clampContentScale(sp.getInt(GestureConfig.KEY_ICON_SCALE_PCT, config.contentScalePercent));
         config.fontWeight = GestureConfig.clampFontWeight(sp.getInt(GestureConfig.KEY_FONT_WEIGHT, GestureConfig.DEFAULT_FONT_WEIGHT));
         config.ringShapeMode = sp.getString(GestureConfig.KEY_RING_SHAPE_MODE, GestureConfig.RING_SHAPE_OPEN);
         config.showWifiIcon = sp.getBoolean(GestureConfig.KEY_SHOW_WIFI_ICON, true);
         config.showSignalDots = sp.getBoolean(GestureConfig.KEY_SHOW_SIGNAL_DOTS, true);
         config.noSimBottomBattery = sp.getBoolean(GestureConfig.KEY_NO_SIM_BOTTOM_BATTERY, false);
         config.christmasSnowBadge = sp.getBoolean(GestureConfig.KEY_CHRISTMAS_SNOW_BADGE, false);
+        config.ringChargeLightning = sp.getBoolean(GestureConfig.KEY_RING_CHARGE_LIGHTNING, true);
+        config.ringBoltPos = sp.getString(GestureConfig.KEY_RING_BOLT_POS, GestureConfig.RING_BOLT_TOP);
+        config.ringOuterInfo = sp.getString(GestureConfig.KEY_RING_OUTER_INFO, GestureConfig.RING_OUTER_INFO_NONE);
+        config.ringOuterSide = sp.getString(GestureConfig.KEY_RING_OUTER_SIDE, GestureConfig.RING_OUTER_SIDE_LEFT);
         state.setDualCellBattery(config.dualCellBattery);
     }
 
@@ -746,7 +768,7 @@ public final class CapsuleViewManager {
         try {
             StringBuilder sb = new StringBuilder();
             sb.append("=== CapsuleBar 诊断报告 ===\n");
-            sb.append("版本: v8.1 (115) · API 101\n");
+            sb.append("版本: v9.0 (117) · API 101\n");
             sb.append("设备: ").append(Build.BRAND).append(" ").append(Build.MODEL)
                     .append(" (").append(Build.DEVICE).append(")\n");
             sb.append("系统: Android ").append(Build.VERSION.RELEASE)

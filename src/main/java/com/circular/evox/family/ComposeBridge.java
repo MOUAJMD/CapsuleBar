@@ -296,6 +296,10 @@ public final class ComposeBridge {
             }
         };
         wrapper.setTag(CapsuleViewManager.COMPOSE_WRAPPER_TAG);
+        wrapper.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
         wrapper.setClipChildren(false);
         wrapper.setClipToPadding(false);
 
@@ -303,7 +307,7 @@ public final class ComposeBridge {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        lp.gravity = Gravity.CENTER_VERTICAL;
+        lp.gravity = Gravity.CENTER_VERTICAL | Gravity.END;
         wrapper.addView(view, lp);
         view.syncOffsetXLayout();
 
