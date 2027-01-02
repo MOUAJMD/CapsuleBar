@@ -218,11 +218,11 @@ public final class CapsuleViewManager {
     public void loadRemoteConfig() {
         try {
             SharedPreferences sp = HookBridge.getRemotePreferences(GestureConfig.PREFS_NAME);
-            if (sp != null) {
+            // 远程配置为空时绝不能读取：那只会得到默认值，覆盖已从 SystemUI 缓存恢复的配置，
+            // 而 sysuiCacheLoaded 仍为 true，缓存不会再被读取第二次。
+            if (sp != null && (sp.contains(GestureConfig.KEY_TAP_ACTION) || sp.contains(GestureConfig.KEY_STYLE))) {
                 readConfigFromPrefs(sp);
-                if (sp.contains(GestureConfig.KEY_TAP_ACTION) || sp.contains(GestureConfig.KEY_STYLE)) {
-                    sysuiCacheLoaded = true;
-                }
+                sysuiCacheLoaded = true;
             }
         } catch (Throwable ignored) {}
     }
